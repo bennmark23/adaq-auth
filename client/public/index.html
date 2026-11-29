@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-25-v77 -->
+<!-- VERSION: 2026-11-29-v78 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -44,7 +44,7 @@ button{cursor:pointer}input{width:100%}
 .chips button{padding:5px 10px;border:0;background:none;color:var(--mu);white-space:nowrap;border-radius:6px;flex:none}
 .chips button.on{background:var(--card);color:var(--tx)}
 canvas{width:100%;height:340px;display:block;background:var(--card);border-radius:12px;touch-action:none}
-.zm{display:flex;gap:6px;justify-content:flex-end;margin-bottom:6px}.zm button{padding:4px 14px}
+.zm{display:flex;gap:6px;justify-content:flex-end;margin-bottom:6px}.zm button{padding:4px 14px}.mm-chart{margin-top:10px;border-top:1px solid var(--bd);padding-top:10px}
 #dt{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 #dt[hidden]{display:none}
 .sheet{background:var(--bg);border:1px solid var(--bd);border-radius:16px 16px 0 0;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px);width:100%;max-width:560px;max-height:85vh;overflow:auto}
@@ -134,10 +134,21 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 </section>
 
 <section id="v-mm" hidden>
- <div class="card" style="margin:0 0 8px"><b>Safety filter is always on.</b><br><small id="mmn">Only coins listed on CoinGecko with minimum market cap and volume are shown.</small></div>
- <div class="row"><b>With Entry memecoins</b><button id="wescanm">Scan</button></div>
- <select id="wem" style="width:100%;margin-bottom:8px"><option value="" disabled selected>No Good Entry for Memecoin</option></select>
- <div id="mmch" class="chips"></div><div id="mmc"></div>
+  <div id="mbarM"></div>
+  <div class="row"><b>With Entry memecoins</b><button id="wescanm">Scan</button></div>
+  <select id="wem" style="width:100%;margin-bottom:8px"><option value="" disabled selected>No Good Entry for Memecoin</option></select>
+  <div class="mm-chart">
+    <div class="row"><select id="mmSym" style="width:100%"><option value="" disabled selected>Loading memecoins?</option></select><div class="r"><b id="mmpx" style="font-size:18px">?</b> <span id="mmchg"></span></div></div>
+    <div id="mmTfs" class="chips"></div>
+    <div id="mmHv"></div>
+    <div class="zm zm-m"><button id="mmzo" aria-label="Zoom out">−</button><button id="mmzi" aria-label="Zoom in">+</button><button id="mmzf">Fit</button></div>
+    <canvas id="mmcv"></canvas>
+    <iframe id="mmfr" title="Dexscreener chart" style="width:100%;height:420px;border:0;border-radius:12px;display:none"></iframe>
+    <div id="mmplan" class="card"></div>
+    <div id="mmhist"></div>
+  </div>
+  <div class="card" style="margin:10px 0 8px"><b>Safety filter is always on.</b><br><small id="mmn">Only coins listed on CoinGecko with minimum market cap and volume are shown.</small></div>
+  <div id="mmch" class="chips"></div><div id="mmc"></div>
 </section>
 
 <section id="v-nw" hidden>
@@ -196,8 +207,8 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=77"></script>
-<script src="bubble.js?v=77"></script>
+<script src="icons.js?v=78"></script>
+<script src="bubble.js?v=78"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
 const SYNCK=['hist','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
@@ -249,15 +260,15 @@ function syApply(m){
   if('hist' in m.data){HS=LS('hist',[]);HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});renderHist()}
   if('paper' in m.data){P=LS('paper',{open:[],closed:[]});renderPos()}
   if('wallets' in m.data){WL=LS('wallets',[]);renderWL()}
-  if('sym' in m.data)S.sym=LS('sym',S.sym);
-  if('tf' in m.data)S.tf=LS('tf',S.tf);
-  syFields();
   let needLoad=false;
+  const synSym='sym' in m.data?LS('sym',S.sym):S.sym,synTf='tf' in m.data?LS('tf',S.tf):S.tf;
   if('sym' in m.data||'tf' in m.data){
-    if(!SYMS2.includes(S.sym))SYMS2.unshift(S.sym);
-    fillSyms();tfs();$('#tf2').value=S.tf;
-    if(S.sym!==oldSym||S.tf!==oldTf)needLoad=true;
+    if(!SYMS2.includes(synSym))SYMS2.unshift(synSym);
+    if(S.src==='gt'){MODES.cex.sym=synSym;MODES.cex.tf=synTf}else{S.sym=synSym;S.tf=synTf;MODES.cex=snapMode()}
+    fillSyms();tfs();$('#tf2').value=synTf;
+    if(S.src!=='gt'&&(S.sym!==oldSym||S.tf!==oldTf))needLoad=true;
   }
+  syFields();
   syStat('Updated '+new Date().toLocaleTimeString());
   if(needLoad)load().finally(()=>{syApplying=false});else syApplying=false;
 }
@@ -306,6 +317,23 @@ const STK=['AAPL','MSFT','NVDA','TSLA','AMZN','GOOGL','META','AMD','SPY','QQQ'];
 const CG=location.origin+'/api/market/coingecko/api/v3/coins/markets?vs_currency=usd&price_change_percentage=24h&sparkline=false';
 const S={sym:LS('sym','BTCUSDT'),tf:LS('tf','15m'),c:[],sig:null,px:0,ws:null,tab:'chart',mk:'picks',mm:'mc',all:false,side:1,atr:0,key:null,ready:false,e20:[],pan:0,vis:0,mint:null,bannerLocked:true,src:'cex',gt:null,gtPair:null,csym:null,pro:false};
 let P=LS('paper',{open:[],closed:[]}),PR={},HS=LS('hist',[]),SYMS2=SYMS.slice();
+const SMODE_KEYS=['sym','tf','c','sig','px','ws','ready','e20','pan','vis','bannerLocked','src','gt','gtPair','csym','pro','key','hdr','hd','hv','stickyKey','stickySig','bt','ok','mint'];
+const MODES={cex:null,meme:null};
+function snapMode(){const o={};SMODE_KEYS.forEach(k=>o[k]=S[k]);return o}
+function modeDefaults(k){const o={sym:k==='meme'?'':LS('sym','BTCUSDT'),tf:k==='meme'?'15m':LS('tf','15m'),src:k==='meme'?'gt':'cex'};SMODE_KEYS.forEach(x=>{if(!(x in o))o[x]=null});o.c=[];o.e20=[];o.px=0;o.pan=0;o.vis=0;o.bannerLocked=true;o.pro=false;return o}
+MODES.cex=snapMode();MODES.meme=modeDefaults('meme');
+function modeKey(){return S.src==='gt'?'meme':'cex'}
+function activateMode(src){
+ const k=src==='gt'?'meme':'cex';if(S.src===src)return false;
+ if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}
+ MODES[modeKey()]=snapMode();
+ if(k==='meme'&&!MODES.meme.gt){const m=LS('msel',null);if(m&&m.gt){MODES.meme.gt=m.gt;MODES.meme.sym=m.sym;if(m.tf&&Object.keys(GTF).includes(m.tf))MODES.meme.tf=m.tf}}
+ const saved=MODES[k]||modeDefaults(k);SMODE_KEYS.forEach(f=>{S[f]=saved[f]});S.src=src;MODES[k]=snapMode();
+ proSet(false);fillSyms();fillMU();tfs();mBar();renderWE();hvBar();hdr();renderHist();
+ if(!S.c.length&&(src==='cex'||S.gt))load();
+ if(src==='gt')loadMU().then(()=>{if(S.src==='gt'&&!WM.length&&!scanningM)scanMemes()});
+ return true
+}
 const fmt=p=>!isFinite(p)?'?':p>=1000?p.toLocaleString(undefined,{maximumFractionDigits:2}):p.toFixed(Math.min(10,Math.max(2,5-Math.floor(Math.log10(p||1)))));
 
 function ema(a,n){const k=2/(n+1);let e=a[0];return a.map((v,i)=>(e=i?v*k+e*(1-k):v))}
@@ -317,16 +345,16 @@ async function load(){
  if(S.hv&&(S.hv.sym!==S.sym||S.hv.tf!==S.tf))S.hv=null;
  if(S.ws){S.ws.onclose=null;S.ws.close();S.ws=null}
  S.c=[];S.sig=null;S.ready=false;S.key=null;S.pan=0;$('#st').textContent='Loading...';
- const want=S.sym+'|'+S.tf;let c;
+ const want=S.src+'|'+S.sym+'|'+S.tf;let c;
  try{if(S.src==='gt'){if(!S.gt)throw 0;c=await gtKlines(S.gt.net,S.gt.pool,S.tf)}else{const r=await fetch(`${BASE}/klines?symbol=${S.sym}&interval=${S.tf}&limit=300`);if(!r.ok)throw 0;
   c=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}))}if(!c.length)throw 0}
  catch(e){
-  if(want!==S.sym+'|'+S.tf)return;
+  if(want!==S.src+'|'+S.sym+'|'+S.tf)return;
   if(S.src==='gt'){$('#st').textContent='No chart data yet';toast('No candle data for this memecoin on this timeframe yet. Try another timeframe.');S.c=[];S.px=0;draw();hdr();renderHist();return}
   const bad=S.sym,fb=S.ok||{sym:'BTCUSDT',tf:'15m'};
   if(fb.sym!==S.sym||fb.tf!==S.tf){S.sym=fb.sym;S.tf=fb.tf;SV('sym',S.sym);SV('tf',S.tf);SYMS2=SYMS2.filter(x=>x!==bad);fillSyms();tfs();toast(bad+' is not available on Binance spot. Showing '+S.sym+' instead.');return load()}
   $('#st').textContent='No data for '+S.sym;return}
- if(want!==S.sym+'|'+S.tf)return;
+ if(want!==S.src+'|'+S.sym+'|'+S.tf)return;
  S.c=c;if(S.src!=='gt')S.ok={sym:S.sym,tf:S.tf};S.px=c.at(-1).c;PR[S.sym]=S.px;
  analyze();hvBar();if(S.hv)focusHv();draw();hdr();renderHist();if(S.pro)proSet(true);if(S.src==='gt')$('#st').textContent='';else connect();
 }
@@ -430,32 +458,37 @@ function banner0(){
  const s=S.bannerLocked?null:(S.sig||S.stickySig),b=$('#banner');
  if(!s){
   b.className='ban none';
-  b.innerHTML='<b>NO CLEAN ENTRY YET</b><div class="bl"><span>Waiting for bias → pullback → confirmation on '+esc(lab(S.sym))+' '+esc(S.tf)+'.</span></div>';
+  b.innerHTML='<b>'+(S.src==='gt'?'MEME · ':'')+'NO CLEAN ENTRY YET</b><div class="bl"><span>Waiting for bias → pullback → confirmation on '+esc(lab(S.sym))+' '+esc(S.tf)+'.</span></div>';
   return
  }
  const m=sigMeta(s),L=s.side>0;b.className='ban '+(L?'long':'short');
- b.innerHTML=`<b>${L?'LONG ENTRY':'SHORT ENTRY'} · ${esc(lab(S.sym))} ${esc(S.tf)}</b>`+
+ b.innerHTML=`<b>${S.src==='gt'?'MEME · ':''}${L?'LONG ENTRY':'SHORT ENTRY'} · ${esc(lab(S.sym))} ${esc(S.tf)}</b>`+
   `<div class="bc"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span><span>ENTRY ${m.stage==='entry'?'TRIGGERED':m.stage.toUpperCase()}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
   `<div class="bl"><span>Entry ${fmt(s.en)}</span><span>Stop ${fmt(s.sl)}</span><span>TP1 ${fmt(s.tp)}</span><span>Invalid ${esc(m.invalidation)}</span></div>`;
 }
 function hdr(){
- if(S.sig){S.stickySig=S.sig;S.stickyKey=S.sym+'|'+S.tf;}
- $('#px').textContent=fmt(S.px);banner();$('#tpx').textContent=fmt(S.px);$('#tsym').textContent=S.sym;
- const s=S.sig,p=$('#plan');
- if(!s){
-  p.innerHTML='<b>NO CLEAN ENTRY YET</b><div class="bc"><span>BIAS waiting</span><span>SETUP waiting</span><span>ENTRY waiting</span></div><div class="why">Waiting for bias → pullback → confirmation on '+esc(S.tf)+'. Try another timeframe or coin.</div><div class="inv">Simulated · educational only.</div>';
-  return
- }
- const m=sigMeta(s),risk=Math.abs(s.en-s.sl)/s.en*100,L=s.side>0;
- p.innerHTML=`<b class="${L?'g':'rd'}">${L?'Long':'Short'} setup</b>`+
-  `<div class="bc"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span><span class="${L?'bull':'bear'}">ENTRY ${m.stage==='entry'?'TRIGGERED':m.stage.toUpperCase()}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
-  `<div class="why"><b>Why:</b> ${esc(m.reason)}</div>`+
-  `<div class="grid" style="margin-top:6px"><div><small>Entry</small><div>${fmt(s.en)}</div></div><div><small>Stop</small><div class="rd">${fmt(s.sl)}</div></div><div><small>TP1</small><div class="g">${fmt(s.tp)}</div></div><div><small>Risk  R:R</small><div>${risk.toFixed(2)}%  1:${s.rr||2}</div></div><div><small>Quality</small><div>${s.q||'?'}/100</div></div><div><small>Size (USD)</small><div>$${(+LS('csz',10000)||0).toLocaleString()}</div></div></div>`+
-  `<div class="inv"><b>Invalid:</b> ${esc(m.invalidation)}</div>`+
-  `<small>Simulated · educational only. Past results do not guarantee future results.</small>`;
+  const meme=S.src==='gt',cx=(meme&&MODES.cex)?MODES.cex:S;
+  if(S.sig){S.stickySig=S.sig;S.stickyKey=S.sym+'|'+S.tf;}
+  const px=$(meme?'#mmpx':'#px'),ch=$(meme?'#mmchg':'#chg');
+  if(px)px.textContent=fmt(S.px);
+  $('#tpx').textContent=fmt(cx.px);$('#tsym').textContent=cx.sym||'';
+  banner();
+  const s=S.sig,p=$(meme?'#mmplan':'#plan');if(!p)return;
+  if(!s){
+   p.innerHTML='<b>NO CLEAN ENTRY YET</b><div class="bc"><span>BIAS waiting</span><span>SETUP waiting</span><span>ENTRY waiting</span></div><div class="why">Waiting for bias → pullback → confirmation on '+esc(S.tf)+'. Try another timeframe or coin.</div><div class="inv">Simulated · educational only.</div>';
+   return
+  }
+  const m=sigMeta(s),risk=Math.abs(s.en-s.sl)/s.en*100,L=s.side>0;
+  p.innerHTML=`<b class="${L?'g':'rd'}">${L?'Long':'Short'} setup${meme?' · meme':''}</b>`+
+   `<div class="bc"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span><span class="${L?'bull':'bear'}">ENTRY ${m.stage==='entry'?'TRIGGERED':m.stage.toUpperCase()}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
+   `<div class="why"><b>Why:</b> ${esc(m.reason)}</div>`+
+   `<div class="grid" style="margin-top:6px"><div><small>Entry</small><div>${fmt(s.en)}</div></div><div><small>Stop</small><div class="rd">${fmt(s.sl)}</div></div><div><small>TP1</small><div class="g">${fmt(s.tp)}</div></div><div><small>Risk  R:R</small><div>${risk.toFixed(2)}%  1:${s.rr||2}</div></div><div><small>Quality</small><div>${s.q||'?'}/100</div></div><div><small>Size (USD)</small><div>$${(+LS('csz',10000)||0).toLocaleString()}</div></div></div>`+
+   `<div class="inv"><b>Invalid:</b> ${esc(m.invalidation)}</div>`+
+   `<small>Simulated · educational only. Past results do not guarantee future results.</small>`;
 }
 
-function draw(){if(S.tab==='chart')paint($('#cv'),0);else if(S.tab==='tr')paint($('#cv2'),1)}
+function activeCv(){return S.src==='gt'?$('#mmcv'):(S.tab==='tr'?$('#cv2'):$('#cv'))}
+function draw(){if(S.tab==='tr')paint($('#cv2'),1);else paint(activeCv(),0)}
 function paint(cv,tr){
  if(!S.c.length)return;
  const dpr=window.devicePixelRatio||1,W=cv.clientWidth,H=cv.clientHeight;
@@ -527,8 +560,7 @@ async function mk(){
  else el.innerHTML=sortBy(d,S.mk).map(rowH).join('');
 }
 async function memes(){
- chips($('#mmch'),[['ch','Charts'],['mc','By market cap'],['gain','Gainers'],['lose','Losers'],['new','Alpha / New'],['wh','Whales']],S.mm,k=>{S.mm=k;memes()});
- if(S.mm==='ch')return enterMeme();
+ chips($('#mmch'),[['mc','By market cap'],['gain','Gainers'],['lose','Losers'],['new','Alpha / New'],['wh','Whales']],S.mm,k=>{S.mm=k;memes()});
  if(S.mm==='new')return alpha();
  if(S.mm==='wh')return whales();
  const el=$('#mmc');el.innerHTML='<p class="mu">Loading?</p>';let d;
@@ -540,11 +572,11 @@ async function memes(){
  el.querySelectorAll('.ca').forEach(n=>n.innerHTML=caH(pl[n.dataset.id]||{}));
 }
 function toast(m,ms){const d=document.createElement('div');d.className='toast';d.textContent=m;document.body.appendChild(d);setTimeout(()=>d.remove(),ms||4500)}
-function hvBar(){const el=$('#hv'),h=S.hv;el.innerHTML=h?`<div class="card" style="margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px"><small>Viewing past ${h.side>0?'long':'short'} signal  ${esc(lab(h.sym))} ${esc(h.tf)}  ${h.out==='open'?'still open':h.out==='tp'?'take profit hit':'stop loss hit'}${Date.now()-h.t>864e5?'  lines hidden after 24h':''}</small><button id="hvx">Hide</button></div>`:''}
+function hvBar(){const el=$(S.src==='gt'?'#mmHv':'#hv'),h=S.hv;if(!el)return;el.innerHTML=h?`<div class="card" style="margin:0 0 6px;display:flex;justify-content:space-between;align-items:center;gap:8px"><small>Viewing past ${h.side>0?'long':'short'} signal  ${esc(lab(h.sym))} ${h.tf}  ${h.out==='open'?'still open':h.out==='tp'?'take profit hit':'stop loss hit'}${Date.now()-h.t>864e5?'  lines hidden after 24h':''}</small><button class="hvx">Hide</button></div>`:''}
 function focusHv(){const h=S.hv;if(!h)return;const i=S.c.findIndex(k=>k.t===h.t);if(i<0){toast('That signal is older than the loaded candles.');return}const N=vis();S.pan=Math.max(0,S.c.length-Math.min(S.c.length,i+Math.floor(N*.6)));clampPan();draw()}
 function openHist(id){const h=HS.find(x=>x.id===id);if(!h)return;S.bannerLocked=false;S.hv=h;if(S.pro)proSet(false);window.scrollTo({top:0,behavior:'smooth'});
- if(h.src==='gt'){S.tf=h.tf;selectMeme({symbol:h.sym.split(':').slice(3).join(':'),chain:h.chain,pool:h.pool,addr:'',name:''},true);return}
- if(h.sym!==S.sym||h.tf!==S.tf){if(!SYMS2.includes(h.sym))SYMS2.unshift(h.sym);S.sym=h.sym;S.tf=h.tf;SV('sym',h.sym);SV('tf',h.tf);fillSyms();tfs();load();chg()}else{hvBar();focusHv()}}
+ if(h.src==='gt'){show('mm');S.tf=h.tf;MODES.meme=snapMode();tfs();selectMeme({symbol:h.sym.split(':').slice(3).join(':'),chain:h.chain,pool:h.pool,addr:'',name:''},true);return}
+ show('chart');if(h.sym!==S.sym||h.tf!==S.tf){if(!SYMS2.includes(h.sym))SYMS2.unshift(h.sym);S.sym=h.sym;S.tf=h.tf;SV('sym',h.sym);SV('tf',h.tf);MODES.cex=snapMode();fillSyms();tfs();load();chg()}else{hvBar();focusHv()}}
 const TFMS={'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'1d':864e5};
 let WE=[],WK=null,scanning=false;
 function activeSig(c){
@@ -558,9 +590,12 @@ function weNotify(f){
  try{if(Notification.permission==='granted')new Notification('ADAQ  '+(L?'LONG':'SHORT')+' entry',{body:f.sy+' '+f.tf+'  Entry '+fmt(f.s.en)+'  Stop '+fmt(f.s.sl)+'  TP '+fmt(f.s.tp)})}catch(e){}
  toast((L?'LONG':'SHORT')+' entry: '+f.sy.replace('USDT','')+' '+f.tf+'. Open the With Entry list.')}
 function renderWE(){
- const mkEntry=(L,noneLabel)=>`<option value="" disabled selected>${L.length?"Select a good entry now":noneLabel}</option>`+L.map((f,i)=>`<option value="${i}">${f.s.side>0?"LONG":"SHORT"}  ${f.sy?esc(f.sy.replace("USDT","")):esc(f.it.symbol)+" ("+esc(f.it.chain)+")"}  ${f.tf}  ${ago(f.s.t+TFMS[f.tf])}</option>`).join("");
- const a=document.querySelector("#we");if(a)a.innerHTML=mkEntry(S.src==='gt'?WM:WE,S.src==='gt'?"No Good Entry for Memecoin":"No Good entry this time");const b=document.querySelector("#we2");if(b)b.innerHTML=mkEntry(WE,"No Good entry this time");const c=document.querySelector("#wem");if(c)c.innerHTML=mkEntry(WM,"No Good Entry for Memecoin");
- ['wescan','wescan2','wescanm'].forEach(id=>{const x=$('#'+id);if(x)x.textContent='Scan'})}
+  const mkEntry=(L,noneLabel)=>`<option value="" disabled selected>${L.length?"Select a good entry now":noneLabel}</option>`+L.map((f,i)=>`<option value="${i}">${f.s.side>0?"LONG":"SHORT"}  ${f.sy?esc(f.sy.replace("USDT","")):esc(f.it.symbol)+" ("+esc(f.it.chain)+")"}  ${f.tf}  ${ago(f.s.t+TFMS[f.tf])}</option>`).join("");
+  const a=document.querySelector("#we");if(a)a.innerHTML=mkEntry(WE,"No Good entry this time");
+  const b=document.querySelector("#we2");if(b)b.innerHTML=mkEntry(WE,"No Good entry this time");
+  const c=document.querySelector("#wem");if(c)c.innerHTML=mkEntry(WM,"No Good Entry for Memecoin");
+  ['wescan','wescan2','wescanm'].forEach(id=>{const x=$('#'+id);if(x)x.textContent='Scan'})}
+
 async function scanEntries(){
  if(scanning)return;scanning=true;['wescan','wescan2'].forEach(id=>{const b=$('#'+id);if(b)b.textContent='Scanning?'});
  const jobs=[];SYMS2.slice(0,40).forEach(sy=>Object.keys(TFMS).forEach(tf=>jobs.push([sy,tf])));const found=[];
@@ -589,40 +624,30 @@ async function buildMU(){
  return out}
 async function loadMU(){if(MUL)return;MUL=true;try{MU=await buildMU()}catch(e){}MUL=false;fillMU()}
 function fillMU(){
- if(S.src!=='gt')return;const cur=S.gt?MU.findIndex(m=>m.addr&&S.gt.addr&&m.addr===S.gt.addr||m.pool&&m.pool===S.gt.pool):-1;
- $('#sym').innerHTML=`<option value="" disabled selected>${MU.length?'Select memecoin (new first, then old by market cap)':'Loading memecoins?'}</option>`+MU.map((m,i)=>`<option value="${i}">${m.kind==='new'?'NEW':'OLD'}  ${esc(m.symbol)}  ${esc(m.chain)}  ${mc(m.mcap)}</option>`).join('');
- $('#sym').value=cur>=0?String(cur):''}
+  if(S.src!=='gt')return;const cur=S.gt?MU.findIndex(m=>m.addr&&S.gt.addr&&m.addr===S.gt.addr||m.pool&&m.pool===S.gt.pool):-1;
+  const el=$('#mmSym');if(!el)return;
+  el.innerHTML=`<option value="" disabled selected>${MU.length?'Select memecoin (new first, then old by market cap)':'Loading memecoins?'}</option>`+MU.map((m,i)=>`<option value="${i}">${m.kind==='new'?'NEW':'OLD'}  ${esc(m.symbol)}  ${esc(m.chain)}  ${mc(m.mcap)}</option>`).join('');
+  el.value=cur>=0?String(cur):''}
 async function ensurePool(it){
  if(it.pool)return;const a=await jget(location.origin+'/api/market/dexscreener/tokens/v1/'+it.chain+'/'+it.addr);let b=null;
  (a||[]).forEach(p=>{if(p.baseToken&&p.baseToken.address.toLowerCase()===it.addr.toLowerCase()&&(!b||((p.liquidity&&p.liquidity.usd)||0)>((b.liquidity&&b.liquidity.usd)||0)))b=p});
  if(!b)throw 0;it.pool=b.pairAddress;it.pair=b}
 const TVI={'1s':'1S','1m':'1','3m':'3','5m':'5','15m':'15','30m':'30','1h':'60','2h':'120','4h':'240','6h':'360','8h':'480','12h':'720','1d':'D','3d':'3D','1w':'W','1M':'M'};
 function proUrl(){
- if(S.src==='gt')return S.gt?`https://dexscreener.com/${S.gt.chain}/${S.gt.pool}?embed=1&theme=dark&trades=0&info=0`:'';
- return `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent('BINANCE:'+S.sym)}&interval=${TVI[S.tf]||'15'}&theme=dark&style=1&timezone=exchange&withdateranges=1&hidesidetoolbar=0&saveimage=0&locale=en`}
+  if(S.src==='gt')return S.gt?`https://dexscreener.com/${S.gt.chain}/${S.gt.pool}?embed=1&theme=dark&trades=0&info=0`:'';
+  return `https://s.tradingview.com/widgetembed/?symbol=${encodeURIComponent('BINANCE:'+S.sym)}&interval=${TVI[S.tf]||'15'}&theme=dark&style=1&timezone=exchange&withdateranges=1&hidesidetoolbar=0&saveimage=0&locale=en`}
 function proSet(on){
- const f=$('#mfr'),cv=$('#cv'),z=$('.zm');S.pro=!!on;
- if(S.pro){const u=proUrl();if(!u){S.pro=false}else{if(f.getAttribute('data-u')!==u){f.src=u;f.setAttribute('data-u',u)}f.style.display='block';cv.style.display='none';z.style.display='none'}}
- if(!S.pro){f.style.display='none';cv.style.display='block';z.style.display='';draw()}
- mBar()}
-function mBar(){$('#mbar').innerHTML=`<div class="row">${S.src==='gt'?'<button id="mback">? ? Memecoin lists</button>':'<span></span>'}<button id="mpro">${S.pro?'ADAQ chart':'Pro chart'}</button></div>`}
-function toGt(){
- if(S.src!=='gt'){S.csym=S.sym;S.src='gt';proSet(false)}
- if(!GTF[S.tf])S.tf='15m';
- show('chart',true);tfs();mBar();fillMU();renderWE()}
-function enterMeme(){
- toGt();const m=LS('msel',null);if(m&&!S.gt){S.gt=m.gt;S.sym=m.sym}
- if(S.gt)load();else{S.c=[];S.sig=null;S.px=0;draw();hdr();hvBar();renderHist();$('#st').textContent='pick a memecoin'}
- loadMU().then(()=>{if(S.src==='gt'&&!WM.length)scanMemes()})}
-function exitMeme(){
- if(S.src!=='gt')return;S.src='cex';S.gt=null;S.gtPair=null;S.sym=S.csym||'BTCUSDT';if(!TFS.includes(S.tf))S.tf='15m';
- proSet(false);fillSyms();tfs();S.hv=null;hvBar();load();chg();renderWE()}
+  const meme=S.src==='gt',f=$(meme?'#mmfr':'#mfr'),cv=$(meme?'#mmcv':'#cv'),z=$(meme?'.zm-m':'.zm-c');S.pro=!!on;
+  if(S.pro){const u=proUrl();if(!u){S.pro=false}else{if(f.getAttribute('data-u')!==u){f.src=u;f.setAttribute('data-u',u)}f.style.display='block';if(cv)cv.style.display='none';if(z)z.style.display='none'}}
+  if(!S.pro){f.style.display='none';if(cv)cv.style.display='block';if(z)z.style.display='';draw()}
+  mBar()}
+function mBar(){const el=$(S.src==='gt'?'#mbarM':'#mbar');if(el)el.innerHTML=`<div class="row"><b>${S.src==='gt'?'Dexscreener chart':'TradingView chart'}</b><button class="mpro">${S.pro?'ADAQ chart':'Pro chart'}</button></div>`}
 function selectMeme(it,keepHv){
  S.bannerLocked=false;
-ensurePool(it).then(()=>{
-  toGt();S.gt={net:GTN[it.chain]||it.chain,chain:it.chain,pool:it.pool,addr:it.addr,symbol:it.symbol,name:it.name};S.gtPair=it.pair||null;
-  S.sym='MEME:'+it.chain+':'+it.pool+':'+it.symbol;SV('msel',{gt:S.gt,sym:S.sym});if(!keepHv)S.hv=null;
-  fillMU();load();chg()}).catch(()=>toast("Couldn't find a trading pool for "+it.symbol+'.'))}
+ ensurePool(it).then(()=>{
+  activateMode('gt');S.gt={net:GTN[it.chain]||it.chain,chain:it.chain,pool:it.pool,addr:it.addr,symbol:it.symbol,name:it.name};S.gtPair=it.pair||null;
+  S.sym='MEME:'+it.chain+':'+it.pool+':'+it.symbol;SV('msel',{gt:S.gt,sym:S.sym,tf:S.tf});if(!keepHv)S.hv=null;
+  MODES.meme=snapMode();fillMU();tfs();mBar();load();chg()}).catch(()=>toast("Couldn't find a trading pool for "+it.symbol+'.'))}
 async function scanMemes(){
  if(scanningM)return;scanningM=true;['wescanm'].forEach(id=>{const x=$('#'+id);if(x)x.textContent='Scanning?'});
  try{
@@ -650,11 +675,11 @@ const hCard=h=>{
   `${h.out!=='open'?`<small>${h.out==='tp'?'+'+(h.rr||2)+'R':'-1R'}  exit ${fmt(h.xp)}</small>`:''}<div class="row" style="margin:6px 0 0"><small>Tap to view on chart</small><button data-hd="${esc(h.id)}">Delete</button></div></div>`;
 };
 function renderHist(){
- const el=$('#hist');if(!el)return;
+ const el=$(S.src==='gt'?'#mmhist':'#hist');if(!el)return;
  const HL=HS.filter(HM),cl=HL.filter(h=>h.out!=='open'),w=cl.filter(h=>h.out==='tp').length,cur=cl.filter(h=>h.sym===S.sym&&h.tf===S.tf),wc=cur.filter(h=>h.out==='tp').length,b=S.bt||{w:0,l:0};
  el.innerHTML=`<div class="card"><b>Signal accuracy</b><div class="grid" style="margin-top:6px"><div><small>This coin  ${esc(S.tf)} (tracked)</small><div style="font-size:18px">${pct(wc,cur.length)} <small>${wc}/${cur.length}</small></div></div><div><small>All tracked signals</small><div style="font-size:18px">${pct(w,cl.length)} <small>${w}/${cl.length}</small></div></div><div><small>Backtest  loaded candles</small><div style="font-size:18px">${pct(b.w,b.w+b.l)} <small>${b.w}/${b.w+b.l}</small></div></div><div><small>Open signals</small><div style="font-size:18px">${HL.length-cl.length}</div></div></div><small>Accuracy = signals that hit take profit before stop loss. Past results do not guarantee future results.</small></div><div class="row" style="margin-top:10px"><b>Signal history</b>${HL.length?'<button id="hclr">Clear all</button>':''}</div>`+(HL.length?HL.map(hCard).join(''):'<small>When a signal hits take profit or stop loss, it is logged here with the details.</small>');
 }
-function fillSyms(){const o=SYMS2.map(x=>`<option>${x}</option>`).join('');$('#sym2').innerHTML=o;$('#sym2').value=S.src==='gt'?(S.csym||'BTCUSDT'):S.sym;if(S.src!=='gt'){$('#sym').innerHTML=o;$('#sym').value=S.sym}}
+function fillSyms(){const o=SYMS2.map(x=>`<option>${x}</option>`).join('');$('#sym2').innerHTML=o;const cx=(S.src==='gt'&&MODES.cex)?MODES.cex:S;$('#sym2').value=cx.sym||'BTCUSDT';if(S.src!=='gt'){$('#sym').innerHTML=o;$('#sym').value=S.sym}}
 async function loadSyms(){try{const a=await jget(BASE+'/ticker/24hr'),l=a.filter(x=>x.symbol.endsWith('USDT')&&!/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol)&&+x.quoteVolume>1e6).sort((p,q)=>q.quoteVolume-p.quoteVolume).slice(0,300).map(x=>x.symbol);if(!l.includes(S.sym))l.unshift(S.sym);SYMS2=l;fillSyms()}catch(e){}scanEntries()}
 function setSym(sym){if(!SYMS2.includes(sym))SYMS2.unshift(sym);S.sym=sym;SV('sym',sym);fillSyms();load();chg()}
 const CHN={solana:1,base:1,ethereum:1,bsc:1},GP={ethereum:1,bsc:56,base:8453};
@@ -890,9 +915,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.h)holdings(d.h);else if(d.watch)watch(d.watch);
  else if(d.unw){WL=WL.filter(x=>x!==d.unw);SV('wallets',WL);renderWL()}
  else if(d.hd){HS=HS.filter(h=>h.id!==d.hd);SV('hist',HS);renderHist()}
- else if(b.id==='mback'){S.mm='mc';show('mm')}
- else if(b.id==='mpro')proSet(!S.pro)
- else if(b.id==='hvx'){S.hv=null;hvBar();draw()}
+ else if(b.classList.contains('mpro'))proSet(!S.pro)
+  else if(b.classList.contains('hvx')){S.hv=null;hvBar();draw()}
  else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS=HS.filter(h=>!HM(h));SV('hist',HS);renderHist()}}
  else if(b.id==='wadd')watch($('#wi').value.trim())});
 async function stocks(){
@@ -965,14 +989,17 @@ async function poll(){
   for(const c3 in by){try{const j=await jget(location.origin+'/api/market/dexscreener/latest/dex/pairs/'+c3+'/'+[...by[c3]].slice(0,30).join(','));(j.pairs||[]).forEach(p=>{g.forEach(h=>{if(h.chain===c3&&String(h.pool).toLowerCase()===String(p.pairAddress).toLowerCase())PR[h.sym]=+p.priceUsd})})}catch(e){}}}
  checkPaper();updPL()}
 async function resolveOpen(){
- const op=HS.filter(h=>h.out==='open'&&!(h.sym===S.sym&&h.tf===S.tf));if(!op.length)return;
+ const op=HS.filter(h=>h.out==='open'&&!((h.src==='gt')===(S.src==='gt')&&h.sym===S.sym&&h.tf===S.tf));if(!op.length)return;
  const seen={};let n=0,chd=false;
  for(const h of op){const key=h.sym+'|'+h.tf;if(seen[key])continue;seen[key]=1;if(++n>12)break;
   try{const c=h.src==='gt'?await gtKlines(h.net,h.pool,h.tf):(await jget(`${BASE}/klines?symbol=${h.sym}&interval=${h.tf}&limit=500`)).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}));
    HS.forEach(q=>{if(q.out!=='open'||q.sym!==h.sym||q.tf!==h.tf)return;const j=c.findIndex(z=>z.t>q.t);if(j<0)return;const o=outcome(c,q,j);if(o){q.out=o.out;q.xt=o.xt;q.xp=o.xp;chd=true}})}catch(e){}
   if(h.src==='gt')await new Promise(r=>setTimeout(r,1200))}
  if(chd){SV('hist',HS);renderHist()}}
-async function chg(){if(S.src==='gt'){const p=S.gtPair&&S.gtPair.priceChange&&S.gtPair.priceChange.h24;$('#chg').textContent=p==null?'':(p>=0?'+':'')+Math.round(p*10)/10+'%';$('#chg').className=p>=0?'g':'rd';return}try{const r=await fetch(`${BASE}/ticker/24hr?symbol=${S.sym}`),d=await r.json(),p=+d.priceChangePercent;$('#chg').textContent=(p>=0?'+':'')+p.toFixed(2)+'%';$('#chg').className=p>=0?'g':'rd'}catch(e){}}
+async function chg(){
+  const meme=S.src==='gt',el=$(meme?'#mmchg':'#chg');if(!el)return;
+  if(meme){const p=S.gtPair&&S.gtPair.priceChange&&S.gtPair.priceChange.h24;el.textContent=p==null?'':(p>=0?'+':'')+Math.round(p*10)/10+'%';el.className=p>=0?'g':'rd';return}
+  try{const r=await fetch(`${BASE}/ticker/24hr?symbol=${S.sym}`),d=await r.json(),p=+d.priceChangePercent;el.textContent=(p>=0?'+':'')+p.toFixed(2)+'%';el.className=p>=0?'g':'rd'}catch(e){}}
 
 function resetScroll(smooth){
   requestAnimationFrame(()=>{
@@ -983,17 +1010,32 @@ function resetScroll(smooth){
 }
 function show(t,keep){
   const sameTab=(typeof S!=='undefined'&&S)?S.tab===t:false;
- if(S.src==='gt'&&t!=='mm'&&!keep)exitMeme();
- S.tab=t;['chart','mk','mm','nw','tr','set','admin'].forEach(k=>$('#v-'+k).hidden=k!==t);
- const pt=document.getElementById('pageTitle');if(pt)pt.textContent=({chart:'Chart',mk:'Markets',mm:'Memes',nw:(typeof USER!=='undefined'&&USER&&USER.role==='user'?'Feed':'News'),tr:'Training',set:'Settings',admin:'Admin Features'})[t]||'';
- document.body.classList.toggle('no-sticky-top',t==='nw');
- document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===(t==='chart'&&S.src==='gt'?'mm':t)));
- if(t==='chart'){requestAnimationFrame(draw);renderWE()}if(t==='mk')mk();if(t==='mm'){memes();renderWE();if(!WM.length&&!scanningM)scanMemes()}if(t==='nw')openNews();if(t==='tr'){$('#sym2').innerHTML=$('#sym').innerHTML;$('#sym2').value=S.sym;$('#tf2').value=S.tf;renderPos();requestAnimationFrame(draw);renderWE()}if(t==='admin'){if(!USER||USER.role!=='admin'){show('chart');return}try{switchAdminTab2('bots')}catch(e){console.error('switchAdminTab2 error:',e)}}resetScroll(sameTab);}
+  S.tab=t;['chart','mk','mm','nw','tr','set','admin'].forEach(k=>$('#v-'+k).hidden=k!==t);
+  if(t==='chart'||t==='tr')activateMode('cex');
+  if(t==='mm')activateMode('gt');
+  const pt=document.getElementById('pageTitle');if(pt)pt.textContent=({chart:'Chart',mk:'Markets',mm:'Memes',nw:(typeof USER!=='undefined'&&USER&&USER.role==='user'?'Feed':'News'),tr:'Training',set:'Settings',admin:'Admin Features'})[t]||'';
+  document.body.classList.toggle('no-sticky-top',t==='nw');
+  document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  if(t==='chart'){requestAnimationFrame(draw);renderWE()}
+  if(t==='mk')mk();
+  if(t==='mm'){memes();renderWE();if(!WM.length&&!scanningM)scanMemes()}
+  if(t==='nw')openNews();
+  if(t==='tr'){$('#sym2').innerHTML=$('#sym').innerHTML;$('#sym2').value=(MODES.cex&&MODES.cex.sym)||S.sym;$('#tf2').value=(MODES.cex&&MODES.cex.tf)||S.tf;renderPos();requestAnimationFrame(draw);renderWE()}
+  if(t==='admin'){if(!USER||USER.role!=='admin'){show('chart');return}try{switchAdminTab2('bots')}catch(e){console.error('switchAdminTab2 error:',e)}}
+  resetScroll(sameTab);}
+
 $('#nav').onclick=e=>{const b=e.target.closest('button[data-t]');if(b)show(b.dataset.t)};
 (()=>{const m={chart:'chart',mk:'markets',mm:'memes',nw:'feed',tr:'training',set:'settings',admin:'admin'};document.querySelectorAll('#nav button').forEach(b=>{b.innerHTML=adaqIcon(m[b.dataset.t]||'comment');b.classList.add('icon-btn')});document.querySelectorAll('.icon-btn').forEach(b=>{if(b.textContent.trim()==='×')b.innerHTML=adaqIcon('close')});(()=>{const g=document.getElementById('msgIconGlyph');if(g)g.innerHTML=adaqIcon('messenger');const s=document.getElementById('chatSettingsGlyph');if(s)s.innerHTML=adaqIcon('settings')})();})();
-$('#sym').innerHTML=SYMS.map(s=>`<option>${s}</option>`).join('');$('#sym').value=S.sym;
-$('#sym').onchange=e=>{if(S.src==='gt'){const it=MU[+e.target.value];if(it)selectMeme(it);return}S.sym=e.target.value;SV('sym',S.sym);load();chg()};
-function tfs(){chips($('#tfs'),(S.src==='gt'?Object.keys(GTF):TFS).map(t=>[t,t]),S.tf,k=>{S.tf=k;SV('tf',k);tfs();load()})}tfs();
+$('#sym').innerHTML=SYMS.map(s=>`<option>${s}</option>`).join('');$('#sym').value=(MODES.cex&&MODES.cex.sym)||S.sym;
+$('#sym').onchange=e=>{activateMode('cex');S.sym=e.target.value;SV('sym',S.sym);MODES.cex=snapMode();fillSyms();tfs();load();chg()};
+$('#mmSym').innerHTML='<option value="" disabled selected>Loading memecoins?</option>';
+$('#mmSym').onchange=e=>{activateMode('gt');const it=MU[+e.target.value];if(it)selectMeme(it)};
+function tfs(){
+ const ct=(MODES.cex&&MODES.cex.tf)||'15m',mt=(MODES.meme&&MODES.meme.tf)||'15m';
+ chips($('#tfs'),TFS.map(t=>[t,t]),ct,k=>{activateMode('cex');S.tf=k;SV('tf',k);MODES.cex=snapMode();tfs();load()});
+ chips($('#mmTfs'),Object.keys(GTF).map(t=>[t,t]),mt,k=>{activateMode('gt');S.tf=k;MODES.meme=snapMode();if(S.gt)SV('msel',{gt:S.gt,sym:S.sym,tf:S.tf});tfs();load()})}
+tfs();
+
 $('#sL').onclick=()=>setSide(1);$('#sS').onclick=()=>setSide(-1);
 $('#go').onclick=openT;
 $('#auto').onclick=()=>{if(!S.px)return;$('#sl').value=+(S.px-S.side*S.atr*1.5).toPrecision(6);if(S.sig&&S.sig.side===S.side)$('#tp').value=+S.sig.tp.toPrecision(6)};
@@ -1001,10 +1043,10 @@ $('#rst').onclick=()=>{if(confirm('Reset all training trades?')){P={open:[],clos
 $('#fh').value=LS('fh','');$('#fhs').onclick=()=>{SV('fh',$('#fh').value.trim());$('#fhs').textContent='Saved';setTimeout(()=>$('#fhs').textContent='Save',1200)};
 $('#nt').onclick=async()=>{try{const r=await Notification.requestPermission();$('#nt').textContent=r==='granted'?'Notifications on':'Not allowed'}catch(e){$('#nt').textContent='Not supported here'}};
 $('#snd').onclick=()=>notify({side:1,en:0,sl:0});
-function vis(){return Math.max(15,Math.min(S.c.length||15,S.vis||Math.floor(($(S.tab==='tr'?'#cv2':'#cv').clientWidth||360)/7)))}
+function vis(){return Math.max(15,Math.min(S.c.length||15,S.vis||Math.floor((activeCv().clientWidth||360)/7)))}
 function clampPan(){S.pan=Math.max(0,Math.min(S.pan,Math.max(0,S.c.length-vis())))}
 function zoom(f){S.vis=Math.round(Math.max(15,Math.min(300,vis()*f)));clampPan();draw()}
-$('#zi').onclick=()=>zoom(.8);$('#zo').onclick=()=>zoom(1.25);$('#zf').onclick=()=>{S.vis=0;S.pan=0;draw()};
+$('#zi').onclick=()=>zoom(.8);$('#zo').onclick=()=>zoom(1.25);$('#zf').onclick=()=>{S.vis=0;S.pan=0;draw()};$('#mmzi').onclick=()=>zoom(.8);$('#mmzo').onclick=()=>zoom(1.25);$('#mmzf').onclick=()=>{S.vis=0;S.pan=0;draw()};
 const pt={};let pd0=0,pv=0;
 function bind(cvE){
 cvE.addEventListener('pointerdown',e=>{try{cvE.setPointerCapture(e.pointerId)}catch(x){}pt[e.pointerId]=e;const k=Object.values(pt);if(k.length===2){pd0=Math.hypot(k[0].clientX-k[1].clientX,k[0].clientY-k[1].clientY);pv=vis()}});
@@ -1014,20 +1056,16 @@ cvE.addEventListener('pointermove',e=>{const o=pt[e.pointerId];if(!o)return;cons
 ['pointerup','pointercancel'].forEach(n=>cvE.addEventListener(n,e=>{delete pt[e.pointerId];pd0=0}));
 cvE.addEventListener('wheel',e=>{e.preventDefault();zoom(e.deltaY>0?1.15:.87)},{passive:false});
 }
-bind($('#cv'));bind($('#cv2'));
+bind($('#cv'));bind($('#cv2'));bind($('#mmcv'));
 $('#rpcu').value=LS('rpc','');$('#rpcs').onclick=()=>{SV('rpc',$('#rpcu').value.trim());$('#rpcs').textContent='Saved';setTimeout(()=>$('#rpcs').textContent='Save',1200)};
 $('#tf2').innerHTML=TFS.map(t=>`<option>${t}</option>`).join('');
-$('#sym2').onchange=e=>{S.sym=e.target.value;SV('sym',S.sym);$('#sym').value=S.sym;load();chg()};
-$('#tf2').onchange=e=>{S.tf=e.target.value;SV('tf',S.tf);tfs();load()};
+$('#sym2').onchange=e=>{activateMode('cex');S.sym=e.target.value;SV('sym',S.sym);MODES.cex=snapMode();$('#sym').value=S.sym;load();chg()};
+$('#tf2').onchange=e=>{activateMode('cex');S.tf=e.target.value;SV('tf',S.tf);MODES.cex=snapMode();tfs();load()};
 $('#zi2').onclick=()=>zoom(.8);$('#zo2').onclick=()=>zoom(1.25);$('#zf2').onclick=()=>{S.vis=0;S.pan=0;draw()};
 ['sl','tp'].forEach(id=>$('#'+id).addEventListener('input',draw));
-const pickWE=e=>{const L=S.src==='gt'?WM:WE;const f=L[+e.target.value];e.target.value='';if(!f)return;S.bannerLocked=false;
- S.hv=null;
- if(f.it){S.tf=f.tf;tfs();selectMeme(f.it);window.scrollTo({top:0,behavior:'smooth'});return}
- if(S.src==='gt'){S.src='cex';S.gt=null;S.gtPair=null;proSet(false)}
- if(!SYMS2.includes(f.sy))SYMS2.unshift(f.sy);S.sym=f.sy;S.tf=f.tf;SV('sym',f.sy);SV('tf',f.tf);fillSyms();tfs();mBar();$('#tf2').value=S.tf;load();chg();window.scrollTo({top:0,behavior:'smooth'})};
-const pickWM=e=>{const f=WM[+e.target.value];e.target.value='';if(!f)return;S.bannerLocked=false;
- S.hv=null;S.tf=f.tf;tfs();selectMeme(f.it);window.scrollTo({top:0,behavior:'smooth'})};
+const pickWE=e=>{const f=WE[+e.target.value];e.target.value='';if(!f)return;activateMode('cex');S.bannerLocked=false;S.hv=null;
+  if(!SYMS2.includes(f.sy))SYMS2.unshift(f.sy);S.sym=f.sy;S.tf=f.tf;SV('sym',f.sy);SV('tf',f.tf);MODES.cex=snapMode();fillSyms();tfs();mBar();$('#tf2').value=S.tf;load();chg();window.scrollTo({top:0,behavior:'smooth'})};
+const pickWM=e=>{const f=WM[+e.target.value];e.target.value='';if(!f)return;activateMode('gt');S.bannerLocked=false;S.hv=null;S.tf=f.tf;MODES.meme=snapMode();tfs();selectMeme(f.it);window.scrollTo({top:0,behavior:'smooth'})};
 $('#we').onchange=pickWE;$('#we2').onchange=pickWE;$('#wem').onchange=pickWM;
 $('#wa').checked=LS('wa',true);$('#wa').onchange=e=>SV('wa',e.target.checked);
 $('#wescan').onclick=scanEntries;$('#wescan2').onclick=scanEntries;$('#wescanm').onclick=scanMemes;setInterval(scanEntries,18e4);setInterval(scanMemes,3e5);
@@ -1045,7 +1083,7 @@ $('#sya').onclick=()=>{const c=$('#syc').value.trim().replace(/[^A-Za-z0-9_-]/g,
 $('#sycpy').onclick=async()=>{try{await navigator.clipboard.writeText($('#syc').value);syStat('Code copied')}catch(e){syStat('Select and copy the code above')}};
 $('#csz').value=LS('csz',10000);$('#csz').oninput=e=>SV('csz',+e.target.value||0);
 $('#rrs').value=String(LS('rr',1));$('#rrs').onchange=e=>{const b=document.getElementById('rrApply');if(b)b.disabled=false};
-function applySignalTarget(){const s=document.getElementById('rrs'),b=document.getElementById('rrApply');if(!b||b.disabled)return;SV('rr',+s.value);b.disabled=true;load();scanEntries();toast('Successfully Applied Signal Target',3000)}
+function applySignalTarget(){const s=document.getElementById('rrs'),b=document.getElementById('rrApply');if(!b||b.disabled)return;SV('rr',+s.value);b.disabled=true;load();scanEntries();scanMemes();toast('Successfully Applied Signal Target',3000)}
 mBar();renderWE();HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});SV('hist',HS);
 setInterval(resolveOpen,6e4);setTimeout(resolveOpen,6000);setInterval(gtPoll,1e4);
 window.addEventListener('resize',draw);
@@ -1054,14 +1092,14 @@ setInterval(()=>{if(S.tab==='mk'&&S.mk==='stk')stocks()},10000);
 $('#na').checked=LS('na',true);$('#na').onchange=e=>SV('na',e.target.checked);
 $('#nn').checked=LS('nn',false);$('#nn').onchange=e=>SV('nn',e.target.checked);
 setInterval(pollNews,60000);setInterval(()=>{if(S.tab==='nw'&&userRole())loadFeedAuthors()},30000);
-$('#hist').addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-hv]');if(c)openHist(c.dataset.hv)});
+['#hist','#mmhist'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-hv]');if(c)openHist(c.dataset.hv)})});
 const BAD=['MANYUCOINUSDT','ZBCNUSDT','MANYUUSDT'];
 HS=HS.filter(h=>!BAD.includes(h.sym));SV('hist',HS);P.open=P.open.filter(t=>!BAD.includes(t.sym));P.closed=P.closed.filter(t=>!BAD.includes(t.sym));SV('paper',P);
 if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
-renderPos();load();chg();pollNews();loadSyms();if(S.src==='gt'){const p0=document.getElementById('pageTitle');if(p0)p0.textContent='Memes'}
+renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=77">
+</script><link rel="stylesheet" href="auth.css?v=78">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1233,7 +1271,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=77"></script>
+<script src="auth.js?v=78"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
