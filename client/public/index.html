@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-30-v81 -->
+<!-- VERSION: 2026-11-30-v82 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -47,6 +47,10 @@ canvas{width:100%;height:340px;display:block;background:var(--card);border-radiu
 .zm{display:flex;gap:6px;justify-content:flex-end;margin-bottom:6px}.zm button{padding:4px 14px}.mm-chart{margin-top:10px;border-top:1px solid var(--bd);padding-top:10px}
 #dt{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:flex;align-items:flex-end;justify-content:center}
 #dt[hidden]{display:none}
+#dt.anamodal{align-items:center;padding:12px}
+#dt.anamodal .sheet{position:relative;border-radius:16px;padding:18px 16px 16px;width:min(100%,460px);max-height:82vh;box-shadow:0 18px 60px rgba(0,0,0,.55)}
+#dt.anamodal .ana-close{position:absolute;top:8px;right:8px;z-index:1}
+#dt.anamodal .sheet>.row:first-of-type{padding-right:40px}
 .sheet{background:var(--bg);border:1px solid var(--bd);border-radius:16px 16px 0 0;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px);width:100%;max-width:560px;max-height:85vh;overflow:auto}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-top:8px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -208,8 +212,8 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=81"></script>
-<script src="bubble.js?v=81"></script>
+<script src="icons.js?v=82"></script>
+<script src="bubble.js?v=82"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
 const SYNCK=['hist','analysis','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
@@ -823,8 +827,8 @@ function openAnalysis(id){
   const a=lessonRecords().find(x=>x.id===id);if(!a)return;
   const c=a.ctx||{},d=$('#dt'),L=patternRules();
   const bullets=(a.labels||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>No repeated rule yet — treated as unique price action.</li>';
-  d.hidden=false;
-  d.innerHTML=`<div class="sheet"><div class="row"><div><b>${a.result==='tp'?'Take-profit':a.result==='sl'?'Stop-loss':'Open-entry'} analysis</b><br><small>${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}  ${a.rr||2}R</small></div><button id="dx" class="icon-btn" aria-label="Close">×</button></div>`+
+  d.hidden=false;d.classList.add('anamodal');
+  d.innerHTML=`<div class="sheet"><button id="dx" class="icon-btn ana-close" aria-label="Close">${adaqIcon('close')}</button><div class="row"><div><b>${a.result==='tp'?'Take-profit':a.result==='sl'?'Stop-loss':'Open-entry'} analysis</b><br><small>${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}  ${a.rr||2}R</small></div></div>`+
    `<div class="grid" style="margin-top:8px"><div><small>Entry</small><div>${fmt(a.entry)}</div></div><div><small>Stop</small><div class="rd">${fmt(a.stop)}</div></div><div><small>TP1</small><div class="g">${fmt(a.tp)}</div></div><div><small>Exit</small><div>${a.exit?fmt(a.exit):'still open'}</div></div><div><small>Max favorable</small><div class="g">${a.mfeR}R</div></div><div><small>Max adverse</small><div class="rd">${a.maeR}R</div></div><div><small>Bars</small><div>${a.bars} (${a.minutes} min)</div></div><div><small>Quality</small><div>${a.q||'?'}/100</div></div></div>`+
    `<div class="why" style="margin-top:8px"><b>Market structure at entry:</b> ${esc(c.bias||'?')} · ${esc(c.setup||'?')} · ${(c.tags||[]).map(t=>esc(t)).join(' / ')||'—'}</div>`+
    `<div class="why"><b>Indicators:</b> RSI ${Number(c.rsi||0).toFixed(0)} · ADX ${Number(c.adx||0).toFixed(0)} · ATR distance ${Number(c.emaDist||0).toFixed(2)} · Volume ${Number(c.volx||0).toFixed(2)}x · Stop ${Number(c.stopR||0).toFixed(2)} ATR</div>`+
@@ -832,7 +836,7 @@ function openAnalysis(id){
    `<div class="${a.result==='sl'?'inv':'why'}" style="margin-top:6px"><b>${a.result==='sl'?'Why the stop was hit':a.result==='tp'?'Why take profit hit':'Current movement'}:</b><ul style="margin:4px 0 0">${bullets}</ul></div>`+
    `<div class="why" style="margin-top:6px"><b>Pattern memory:</b> avoid ${L.avoid.length?L.avoid.slice(0,3).map(r=>`${esc(r.label)} (${r.sl}L/${r.tp}W)`).join(', '):'not enough samples'} · repeat ${L.repeat.length?L.repeat.slice(0,3).map(r=>`${esc(r.label)} (${r.tp}W/${r.sl}L)`).join(', '):'not enough samples'}</div>`+
    `<small>Automated back-analysis of simulated signals. Past results do not guarantee future results.</small></div>`;
-  d.onclick=e=>{if(e.target===d)d.hidden=true};$('#dx').onclick=()=>d.hidden=true}
+  d.onclick=e=>{if(e.target===d){d.hidden=true;d.classList.remove('anamodal')}};$('#dx').onclick=()=>{d.hidden=true;d.classList.remove('anamodal')}}
 function fillSyms(){const o=SYMS2.map(x=>`<option>${x}</option>`).join('');$('#sym2').innerHTML=o;const cx=(S.src==='gt'&&MODES.cex)?MODES.cex:S;$('#sym2').value=cx.sym||'BTCUSDT';if(S.src!=='gt'){$('#sym').innerHTML=o;$('#sym').value=S.sym}}
 async function loadSyms(){try{const a=await jget(BASE+'/ticker/24hr'),l=a.filter(x=>x.symbol.endsWith('USDT')&&!/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol)&&+x.quoteVolume>1e6).sort((p,q)=>q.quoteVolume-p.quoteVolume).slice(0,300).map(x=>x.symbol);if(!l.includes(S.sym))l.unshift(S.sym);SYMS2=l;fillSyms()}catch(e){}scanEntries()}
 function setSym(sym){if(!SYMS2.includes(sym))SYMS2.unshift(sym);S.sym=sym;SV('sym',sym);fillSyms();load();chg()}
@@ -872,7 +876,7 @@ async function alpha(){
  el.innerHTML=`<div class="card" style="margin:0 0 8px"><b>Alpha / New  filtered for safety</b><br><small>Launched in the last 14 days and passed: liquidity of $30k+, volume of $50k+, real selling activity, public website or socials, and an independent contract scan (GoPlus on Base, Ethereum and BNB; RugCheck on Solana). Hidden: ${d.hid} failed filters, ${d.unv} could not be verified. This lowers risk but does not remove it. New memecoins can still go to zero.</small></div>`+(AL.length?AL.map(alRow).join(''):'<p class="mu">Nothing passes the safety filter right now. That is normal. Check back later.</p>');
 }
 function alphaSheet(i){
- const x=AL[i];if(!x)return;const p=x.p,d=$('#dt'),inf=p.info||{},k=x.chk,ad=p.baseToken.address,pcg=p.priceChange||{};
+ const x=AL[i];if(!x)return;const p=x.p,d=$('#dt'),inf=p.info||{},k=x.chk,ad=p.baseToken.address,pcg=p.priceChange||{};d.classList.remove('anamodal');
  const M=n=>n==null?'?':'$'+Number(n).toLocaleString(undefined,{maximumFractionDigits:0}),pc=v=>v==null?'?':`<span class="${v>=0?'g':'rd'}">${v>=0?'+':''}${Math.round(v*10)/10}%</span>`;
  const lk=[...(inf.websites||[]).map(w=>[w.label||'Website',w.url]),...(inf.socials||[]).map(z=>[z.type,z.url])].filter(l=>/^https?:/.test(l[1]));
  d.hidden=false;
@@ -1054,7 +1058,7 @@ async function holdings(w){
   el.innerHTML=`<h3>Top holdings  ${esc(short(w))}</h3>`+(L.length?L.map(t=>`<div class="row2" style="cursor:default"><span><b>${esc(t.s)}</b> <small>${tot?(t.v/tot*100).toFixed(0):0}%</small><br><small>${t.m===WS?'SOL':esc(short(t.m))}  liq $${Math.round(t.l).toLocaleString()}</small></span><span class="r">$${Math.round(t.v).toLocaleString()}<br>${t.m===WS?'':`<button data-ca="${esc(t.m)}">Copy CA</button> <a href="https://dexscreener.com/solana/${esc(t.m)}" target="_blank" rel="noopener">Chart</a>`}</span></div>`).join('')+'<small>Share is of the top 8 shown. Low liquidity means you may not be able to sell.</small>':'<small>No priced tokens found.</small>')}
  catch(e){el.innerHTML='<small class="rd">Couldn\'t load this wallet. Check the address or add a free RPC URL in Settings.</small>'}}
 async function showCoin(id){
- const c=CO[id];if(!c)return;const d=$('#dt');d.hidden=false;
+ const c=CO[id];if(!c)return;const d=$('#dt');d.classList.remove('anamodal');d.hidden=false;
  const f=n=>n==null?'?':'$'+Number(n).toLocaleString(undefined,{maximumFractionDigits:n<1?8:2}),u=n=>n==null?'?':Number(n).toLocaleString(undefined,{maximumFractionDigits:0});
  d.innerHTML=`<div class="sheet"><div class="row"><div style="display:flex;align-items:center;gap:10px"><img src="${esc(c.image)}" width="40" height="40" style="border-radius:50%" alt=""><div><b style="font-size:17px">${esc(c.name)}</b><br><small>${esc(c.symbol.toUpperCase())}  Rank #${c.market_cap_rank||'?'}</small></div></div><button id="dx" class="icon-btn" aria-label="Close">×</button></div>
  <div style="font-size:24px;margin:6px 0">$${fmt(c.current_price)} <span class="${ch(c)>=0?'g':'rd'}" style="font-size:14px">${ch(c).toFixed(2)}%</span></div>
@@ -1065,7 +1069,7 @@ async function showCoin(id){
  const pl=await platforms([c.id]);if(!d.hidden)$('#dca').innerHTML=caH(pl[c.id]||{})}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
  if(d.ca)copyTxt(d.ca,b);
- else if(d.w){S.mm='wh';S.mint=d.w;$('#dt').hidden=true;show('mm')}
+ else if(d.w){S.mm='wh';S.mint=d.w;$('#dt').hidden=true;$('#dt').classList.remove('anamodal');show('mm')}
  else if(d.h)holdings(d.h);else if(d.watch)watch(d.watch);
  else if(d.unw){WL=WL.filter(x=>x!==d.unw);SV('wallets',WL);renderWL()}
  else if(d.hd){HS=HS.filter(h=>h.id!==d.hd);SV('hist',HS);renderHist()}
@@ -1265,7 +1269,7 @@ if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=81">
+</script><link rel="stylesheet" href="auth.css?v=82">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1437,7 +1441,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=81"></script>
+<script src="auth.js?v=82"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
