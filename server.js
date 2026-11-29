@@ -455,14 +455,16 @@ app.post('/api/activity', auth, (req, res) => {
 });
 
 // ---- Health check ----
-app.get('/api/health', (req, res) => res.json({ ok: true, adaq: true, version: '2026-11-24-v4' }));
+app.get('/api/health', (req, res) => res.json({ ok: true, adaq: true, version: '2026-11-25-v77' }));
 
 // Register bot API (must be before the catch-all)
 const botInfo = registerBotApi(app, db, auth, requireRole, logActivity, broadcast, clients, isOnline);
 
 // ---- Serve client (static) - AFTER all API routes ----
 // CLIENT_DIR is always client/public (the source of truth), NOT server/public which can be stale
-const CLIENT_DIR = path.join(__dirname, '..', 'client', 'public');
+const CLIENT_DIR = fs.existsSync(path.join(__dirname, 'client', 'public'))
+  ? path.join(__dirname, 'client', 'public')
+  : path.join(__dirname, '..', 'client', 'public');
 console.log('CLIENT_DIR:', CLIENT_DIR);
 if (!fs.existsSync(path.join(CLIENT_DIR, 'index.html'))) {
   console.error('CLIENT_DIR not found:', CLIENT_DIR);

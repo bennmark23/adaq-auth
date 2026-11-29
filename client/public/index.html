@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-25-v76 -->
+<!-- VERSION: 2026-11-25-v77 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -26,6 +26,12 @@ body.no-sticky-top #topFixed::before{display:none}
 .ban.none{background:#2b1a1f;border:1px solid #5a2530;color:#ff8d93}
 .ban.long{background:var(--g);color:#04140d}.ban.short{background:var(--r);color:#fff}
 .ban .bl{display:flex;justify-content:space-between;gap:8px;font-size:13px;margin-top:4px;flex-wrap:wrap}
+.bc{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.bc span{font-size:10px;line-height:1.4;padding:2px 7px;border-radius:6px;background:rgba(11,14,20,.35);border:1px solid rgba(255,255,255,.16)}
+.ban.none .bc span{background:#3a1418;border-color:#5a2530}
+.bc .bull{color:var(--g)}.bc .bear{color:var(--r)}.bc .warn{color:var(--y)}
+.why{font-size:12px;color:var(--mu);margin-top:6px;line-height:1.45}
+.inv{font-size:11px;color:var(--r);margin-top:4px}
 #ses{display:flex;gap:6px;margin-bottom:8px}
 .ses{flex:1;border:1px solid var(--bd);border-radius:10px;padding:6px 8px;font-size:12px;color:var(--mu)}
 .ses b{display:block;font-weight:500;color:var(--tx)}
@@ -190,8 +196,8 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=76"></script>
-<script src="bubble.js?v=76"></script>
+<script src="icons.js?v=77"></script>
+<script src="bubble.js?v=77"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
 const SYNCK=['hist','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
@@ -348,6 +354,17 @@ function adx(c,n){
   if(i<2*n){ax+=d/n;if(i===2*n-1)o[i]=ax}else{ax=(ax*(n-1)+d)/n;o[i]=ax}}
  return o}
 function ind(c){const cl=c.map(x=>x.c);return{cl,e20:ema(cl,20),e50:ema(cl,50),e200:ema(cl,200),r:rsi(cl,14),a:atr(c,14),x:adx(c,14)}}
+// Non-breaking setup metadata used by the banner, plan card, chart and history.
+const sigMeta=s=>({
+ stage:s.stage||'entry',
+ bias:s.bias||(s.side>0?'bullish':'bearish'),
+ setup:s.setup||(s.side>0?'pullback to EMA20':'rally to EMA20'),
+ reason:s.reason||(s.side>0?'EMA trend and momentum line up after a pullback.':'EMA trend and momentum line up after a rally.'),
+ invalidation:s.invalidation||('close '+(s.side>0?'below ':'above ')+fmt(s.sl||s.en)),
+ tags:Array.isArray(s.tags)?s.tags:['EMA','BOS'],
+ invalid:isFinite(s.invalid)?s.invalid:(s.sl||s.en),
+ atr:isFinite(s.atr)?s.atr:0
+});
 function sigAt(c,X,i){
  if(i<30)return null;
  const{cl,e20,e50,e200,r,a,x}=X,k=c[i],rg=k.h-k.l;if(!(rg>0))return null;
@@ -365,7 +382,19 @@ function sigAt(c,X,i){
  let risk=Math.abs(en-ext)+.25*a[i];
  if(risk>2.5*a[i])return null;risk=Math.max(risk,a[i]);
  const rr=RR();let q=60;if(x[i]>=30)q+=10;if(Math.abs(e20[i]-e50[i])>=.8*a[i])q+=10;if(volx>=1.5)q+=10;if(body>=.7)q+=10;
- return{side,i,t:k.t,en,sl:en-side*risk,tp:en+side*risk*rr,rsi:r[i],rr,q}}
+ let priorHi=-Infinity,priorLo=Infinity;
+ for(let j=i-5;j<i;j++){priorHi=Math.max(priorHi,c[j].h);priorLo=Math.min(priorLo,c[j].l)}
+ const sweep=side>0?(k.l<priorLo&&k.c>priorLo):(k.h>priorHi&&k.c<priorHi);
+ const fvg=side>0?(c[i].l>c[i-1].h):(c[i].h<c[i-1].l);
+ const bos=side>0?(k.c>priorHi):(k.c<priorLo);
+ const tags=['EMA'];if(sweep)tags.push('SWEEP');if(bos)tags.push('BOS');tags.push(fvg?'FVG':'OB');
+ const reason=(side>0
+  ?`Bullish EMA stack held the EMA20 pullback; close ${k.c>k.o?'confirmed':'held'} with ${volx.toFixed(1)}x volume and ADX ${x[i].toFixed(0)}.`
+  :`Bearish EMA stack capped the EMA20 rally; close ${k.c<k.o?'confirmed':'held'} with ${volx.toFixed(1)}x volume and ADX ${x[i].toFixed(0)}.`);
+ const invalidation='close '+(side>0?'below ':'above ')+fmt(ext);
+ return{side,i,t:k.t,en,sl:en-side*risk,tp:en+side*risk*rr,rsi:r[i],rr,q,
+  stage:'entry',bias:side>0?'bullish':'bearish',setup:side>0?'pullback to EMA20':'rally to EMA20',
+  reason,invalidation,tags,invalid:ext,atr:a[i]}}
 function outcome(c,s,from){
  for(let j=from;j<c.length;j++){const k=c[j];
   if(s.side>0?k.l<=s.sl:k.h>=s.sl)return{out:'sl',xt:k.t,xp:s.sl,j};
@@ -385,7 +414,7 @@ function analyze(){
 }
 function track(){
  let ch2=false;const s=S.sig;
- if(s){const id=S.sym+'|'+S.tf+'|'+s.t;if(!HS.some(h=>h.id===id)){HS.unshift(Object.assign({id,sym:S.sym,tf:S.tf,side:s.side,en:s.en,sl:s.sl,tp:s.tp,t:s.t,out:'open',sz:+LS('csz',10000)||0,rr:s.rr||2,q:s.q||0},S.src==='gt'&&S.gt?{src:'gt',chain:S.gt.chain,net:S.gt.net,pool:S.gt.pool}:{}));ch2=true}}
+ if(s){const id=S.sym+'|'+S.tf+'|'+s.t;if(!HS.some(h=>h.id===id)){const m=sigMeta(s);HS.unshift(Object.assign({id,sym:S.sym,tf:S.tf,side:s.side,en:s.en,sl:s.sl,tp:s.tp,t:s.t,out:'open',sz:+LS('csz',10000)||0,rr:s.rr||2,q:s.q||0,stage:m.stage,bias:m.bias,setup:m.setup,reason:m.reason,invalidation:m.invalidation,tags:m.tags,invalid:m.invalid,atr:m.atr},S.src==='gt'&&S.gt?{src:'gt',chain:S.gt.chain,net:S.gt.net,pool:S.gt.pool}:{}));ch2=true}}
  HS.forEach(h=>{if(h.out!=='open'||h.sym!==S.sym||h.tf!==S.tf)return;const j=S.c.findIndex(k=>k.t>h.t);if(j<0)return;const x=outcome(S.c,h,j);if(x){h.out=x.out;h.xt=x.xt;h.xp=x.xp;ch2=true}});
  if(ch2){HS=HS.slice(0,200);SV('hist',HS);S.hd=1;syncTradeLogs()}
 }
@@ -399,19 +428,31 @@ function notify(s){
 function banner(){banner0();if(NW.some(n=>n.imp&&Date.now()-n.t<18e5))$('#banner').insertAdjacentHTML('beforeend','<div class="bl"><span>Important news in the last 30 minutes. Trade with caution.</span></div>')}
 function banner0(){
  const s=S.bannerLocked?null:(S.sig||S.stickySig),b=$('#banner');
- if(!s){b.className='ban none';b.innerHTML='<b>Do not enter yet! No good entry right now!</b>';return}
- const L=s.side>0;b.className='ban '+(L?'long':'short');
- b.innerHTML=`<b>${L?'Long Entry':'Short Entry'}</b> <span>${esc(lab(S.sym))}  ${S.tf}</span><div class="bl"><span>Entry ${fmt(s.en)}</span><span>Stop ${fmt(s.sl)}</span><span>TP ${fmt(s.tp)}</span><span>Q ${s.q||'?'}</span></div>`;
+ if(!s){
+  b.className='ban none';
+  b.innerHTML='<b>NO CLEAN ENTRY YET</b><div class="bl"><span>Waiting for bias → pullback → confirmation on '+esc(lab(S.sym))+' '+esc(S.tf)+'.</span></div>';
+  return
+ }
+ const m=sigMeta(s),L=s.side>0;b.className='ban '+(L?'long':'short');
+ b.innerHTML=`<b>${L?'LONG ENTRY':'SHORT ENTRY'} · ${esc(lab(S.sym))} ${esc(S.tf)}</b>`+
+  `<div class="bc"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span><span>ENTRY ${m.stage==='entry'?'TRIGGERED':m.stage.toUpperCase()}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
+  `<div class="bl"><span>Entry ${fmt(s.en)}</span><span>Stop ${fmt(s.sl)}</span><span>TP1 ${fmt(s.tp)}</span><span>Invalid ${esc(m.invalidation)}</span></div>`;
 }
 function hdr(){
  if(S.sig){S.stickySig=S.sig;S.stickyKey=S.sym+'|'+S.tf;}
  $('#px').textContent=fmt(S.px);banner();$('#tpx').textContent=fmt(S.px);$('#tsym').textContent=S.sym;
  const s=S.sig,p=$('#plan');
- if(!s){p.innerHTML='<b>No setup</b><br><small>Waiting for trend, momentum and volume to line up on '+S.tf+'. Try another timeframe or coin.</small>';return}
- const risk=Math.abs(s.en-s.sl)/s.en*100;
- p.innerHTML=`<b class="${s.side>0?'g':'rd'}">${s.side>0?'Long':'Short'} plan</b>
- <div class="grid" style="margin-top:6px"><div><small>Entry</small><div>${fmt(s.en)}</div></div><div><small>Stop loss</small><div class="rd">${fmt(s.sl)}</div></div><div><small>Take profit</small><div class="g">${fmt(s.tp)}</div></div><div><small>Risk  R:R</small><div>${risk.toFixed(2)}%  1:${s.rr||2}</div></div><div><small>Quality</small><div>${s.q||'?'}/100</div></div><div><small>Size (USD)</small><div>$${(+LS('csz',10000)||0).toLocaleString()}</div></div></div>
- <small>Why: EMA20 > EMA50 > EMA200 trend with ADX 20+, pullback to EMA20 then a strong closing candle, RSI ${s.rsi.toFixed(0)}, volume at or above average, stop beyond the recent swing.</small>`;
+ if(!s){
+  p.innerHTML='<b>NO CLEAN ENTRY YET</b><div class="bc"><span>BIAS waiting</span><span>SETUP waiting</span><span>ENTRY waiting</span></div><div class="why">Waiting for bias → pullback → confirmation on '+esc(S.tf)+'. Try another timeframe or coin.</div><div class="inv">Simulated · educational only.</div>';
+  return
+ }
+ const m=sigMeta(s),risk=Math.abs(s.en-s.sl)/s.en*100,L=s.side>0;
+ p.innerHTML=`<b class="${L?'g':'rd'}">${L?'Long':'Short'} setup</b>`+
+  `<div class="bc"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span><span class="${L?'bull':'bear'}">ENTRY ${m.stage==='entry'?'TRIGGERED':m.stage.toUpperCase()}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
+  `<div class="why"><b>Why:</b> ${esc(m.reason)}</div>`+
+  `<div class="grid" style="margin-top:6px"><div><small>Entry</small><div>${fmt(s.en)}</div></div><div><small>Stop</small><div class="rd">${fmt(s.sl)}</div></div><div><small>TP1</small><div class="g">${fmt(s.tp)}</div></div><div><small>Risk  R:R</small><div>${risk.toFixed(2)}%  1:${s.rr||2}</div></div><div><small>Quality</small><div>${s.q||'?'}/100</div></div><div><small>Size (USD)</small><div>$${(+LS('csz',10000)||0).toLocaleString()}</div></div></div>`+
+  `<div class="inv"><b>Invalid:</b> ${esc(m.invalidation)}</div>`+
+  `<small>Simulated · educational only. Past results do not guarantee future results.</small>`;
 }
 
 function draw(){if(S.tab==='chart')paint($('#cv'),0);else if(S.tab==='tr')paint($('#cv2'),1)}
@@ -422,17 +463,33 @@ function paint(cv,tr){
  const x=cv.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);
  const N=vis(),end=S.c.length-S.pan,v=S.c.slice(end-N,end),off=end-N,s=tr?null:S.sig;
  let hi=Math.max(...v.map(k=>k.h)),lo=Math.min(...v.map(k=>k.l));
- const ls=[],ps=tr?P.open.filter(t=>t.sym===S.sym):[];
- if(s)ls.push([s.en,'#3b82f6','ENTRY'],[s.sl,'#ea3943','STOP LOSS'],[s.tp,'#16c784','TAKE PROFIT']);
+ const ls=[],ps=tr?P.open.filter(t=>t.sym===S.sym):[],zones=[];
+ if(s){
+  const m=sigMeta(s),atr=m.atr||Math.abs(s.en-s.sl)/2||S.px*.005;
+  ls.push([s.en,'#3b82f6','ENTRY'],[s.sl,'#ea3943','STOP'],[s.tp,'#16c784','TP1'],[m.invalid,'#f5a524','INVALID']);
+  if(m.tags.includes('FVG'))zones.push({hi:s.en+atr*.35,lo:s.en-atr*.15,label:'FVG',fill:'rgba(245,165,36,.10)',color:'#f5a524'});
+  if(m.tags.includes('OB'))zones.push({hi:Math.max(s.en,s.sl),lo:Math.min(s.en,s.sl),label:'OB',fill:'rgba(59,130,246,.10)',color:'#3b82f6'});
+  if(m.tags.includes('SWEEP'))zones.push({hi:Math.max(m.invalid,s.sl),lo:Math.min(m.invalid,s.sl),label:'SWEEP',fill:'rgba(234,57,67,.10)',color:'#ea3943'});
+ }
+ const dayBars=Math.max(24,Math.min(240,Math.round(864e5/(TFMS[S.tf]||36e5)))),day=S.c.slice(-dayBars);
+ if(day.length){const pdh=Math.max(...day.map(k=>k.h)),pdl=Math.min(...day.map(k=>k.l));ls.push([pdh,'#8791a3','PDH'],[pdl,'#8791a3','PDL'])}
  const hv=(!tr&&S.hv&&S.hv.sym===S.sym&&S.hv.tf===S.tf)?S.hv:null,hx=hv?S.c.findIndex(k=>k.t===hv.t):-1;
- if(hv&&hx>=0&&Date.now()-hv.t<=864e5)ls.push([hv.en,'#3b82f6','PAST ENTRY'],[hv.sl,'#ea3943','PAST STOP'],[hv.tp,'#16c784','PAST TP']);
- ps.forEach(t=>{ls.push([t.en,'#3b82f6','ENTRY '+(t.side>0?'LONG':'SHORT')],[t.sl,'#ea3943','STOP LOSS']);if(t.tp)ls.push([t.tp,'#16c784','TAKE PROFIT'])});
- if(tr&&!ps.length){const sl=+$('#sl').value,tp=+$('#tp').value,ok=q=>q>0&&Math.abs(q-S.px)/S.px<.5;if(ok(sl))ls.push([sl,'#ea3943','STOP LOSS (preview)']);if(ok(tp))ls.push([tp,'#16c784','TAKE PROFIT (preview)'])}
+ if(hv&&hx>=0&&Date.now()-hv.t<=864e5)ls.push([hv.en,'#3b82f6','PAST ENTRY'],[hv.sl,'#ea3943','PAST STOP'],[hv.tp,'#16c784','PAST TP1']);
+ ps.forEach(t=>{ls.push([t.en,'#3b82f6','ENTRY '+(t.side>0?'LONG':'SHORT')],[t.sl,'#ea3943','STOP']);if(t.tp)ls.push([t.tp,'#16c784','TP1'])});
+ if(tr&&!ps.length){const sl=+$('#sl').value,tp=+$('#tp').value,ok=q=>q>0&&Math.abs(q-S.px)/S.px<.5;if(ok(sl))ls.push([sl,'#ea3943','STOP (preview)']);if(ok(tp))ls.push([tp,'#16c784','TP1 (preview)'])}
+ zones.forEach(z=>{hi=Math.max(hi,z.hi);lo=Math.min(lo,z.lo)});
  ls.forEach(l=>{hi=Math.max(hi,l[0]);lo=Math.min(lo,l[0])});
  const pd=(hi-lo)*.06||1;hi+=pd;lo-=pd;
  const pw=64,cw=(W-pw)/N,Y=p=>H-16-(p-lo)/(hi-lo)*(H-32);
  x.font='11px -apple-system,sans-serif';x.textBaseline='middle';x.lineWidth=1;
  for(let g=0;g<=4;g++){const p=lo+(hi-lo)*g/4,y=Y(p);x.strokeStyle='#1c2431';x.beginPath();x.moveTo(0,y);x.lineTo(W-pw,y);x.stroke();x.fillStyle='#8791a3';x.fillText(fmt(p),W-pw+4,y)}
+ zones.forEach((z,i)=>{
+  const y1=Y(z.hi),y2=Y(z.lo),top=Math.min(y1,y2),h=Math.max(1,Math.abs(y2-y1));
+  x.fillStyle=z.fill;x.fillRect(0,top,W-pw,h);
+  x.fillStyle=z.color;x.fillRect(0,top,3,h);
+  x.font='bold 9px -apple-system,sans-serif';x.fillText(z.label,7,Math.min(H-20,top+9+i*10));
+ });
+ x.font='11px -apple-system,sans-serif';
  v.forEach((k,i)=>{const cx=i*cw+cw/2,up=k.c>=k.o;x.strokeStyle=x.fillStyle=up?'#16c784':'#ea3943';x.beginPath();x.moveTo(cx,Y(k.h));x.lineTo(cx,Y(k.l));x.stroke();x.fillRect(cx-cw*.35,Y(Math.max(k.o,k.c)),cw*.7,Math.max(1,Math.abs(Y(k.o)-Y(k.c))))});
  x.strokeStyle='#f5a524';x.beginPath();v.forEach((k,i)=>{const y=Y(S.e20[off+i]),cx=i*cw+cw/2;i?x.lineTo(cx,y):x.moveTo(cx,y)});x.stroke();
  const line=(p,col,tag)=>{const y=Y(p);x.strokeStyle=col;x.setLineDash([5,4]);x.lineWidth=1.5;x.beginPath();x.moveTo(0,y);x.lineTo(W-pw,y);x.stroke();x.setLineDash([]);x.lineWidth=1;x.fillStyle=col;x.fillRect(W-pw,y-8,pw,16);x.fillStyle='#fff';x.fillText(fmt(p),W-pw+3,y);if(tag){const w=x.measureText(tag).width+8;x.fillStyle='rgba(11,14,20,.82)';x.fillRect(3,y-18,w,15);x.fillStyle=col;x.fillText(tag,7,y-11)}};
@@ -583,8 +640,15 @@ const plVal=h=>{const px=h.out==='open'?PR[h.sym]:h.xp;if(!px||!h.en)return null
 const plCls=h=>{const v=plVal(h);return v?(v.pc>=0?'g':'rd'):'mu'};
 const plTxt=h=>{const v=plVal(h);if(!v)return 'P/L: waiting for price?';const sg=v.pc>=0?'+':'-';return (h.out==='open'?'Live P/L: ':'Result: ')+sg+Math.abs(v.pc).toFixed(2)+'%'+(v.usd!=null?'  '+sg+'$'+Math.abs(v.usd).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'')};
 function updPL(){document.querySelectorAll('[data-pl]').forEach(el=>{const h=HS.find(x=>x.id===el.dataset.pl);if(!h||h.out!=='open')return;el.textContent=plTxt(h);el.className=plCls(h)})}
-const hCard=h=>{const L=h.side>0,res=h.out==='open'?'Open':h.out==='tp'?'Take profit hit':'Stop loss hit';
- return `<div class="card" data-hv="${esc(h.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${L?'g':'rd'}">${L?'Long':'Short'}  ${esc(lab(h.sym))} ${esc(h.tf)}</b><span class="bd ${h.out==='tp'?'bull':h.out==='sl'?'bear':''}">${res}</span></div><small>Size ${h.sz?'$'+Math.round(h.sz).toLocaleString():'?'}  Entry ${fmt(h.en)}  Stop ${fmt(h.sl)}  TP ${fmt(h.tp)}</small><br><small>Signal ${new Date(h.t).toLocaleString()}${h.xt?'  Closed '+new Date(h.xt).toLocaleString():''}</small><div data-pl="${esc(h.id)}" class="${plCls(h)}" style="font-weight:600;margin-top:2px">${plTxt(h)}</div>${h.out!=='open'?`<small>${h.out==='tp'?'+'+(h.rr||2)+'R':'-1R'}  exit ${fmt(h.xp)}</small>`:''}<div class="row" style="margin:6px 0 0"><small>Tap to view on chart</small><button data-hd="${esc(h.id)}">Delete</button></div></div>`};
+const hCard=h=>{
+ const m=sigMeta(h),L=h.side>0,res=h.out==='open'?'Open':h.out==='tp'?'Take profit hit':'Stop loss hit';
+ return `<div class="card" data-hv="${esc(h.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${L?'g':'rd'}">${L?'Long':'Short'}  ${esc(lab(h.sym))} ${esc(h.tf)}</b><span class="bd ${h.out==='tp'?'bull':h.out==='sl'?'bear':''}">${res}</span></div>`+
+  `<small>Size ${h.sz?'$'+Math.round(h.sz).toLocaleString():'?'}  Entry ${fmt(h.en)}  Stop ${fmt(h.sl)}  TP1 ${fmt(h.tp)}</small><br>`+
+  `<div class="bc" style="margin-top:4px"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
+  `<div class="why" style="margin-top:4px"><b>Why:</b> ${esc(m.reason)}</div><div class="inv"><b>Invalid:</b> ${esc(m.invalidation)}</div>`+
+  `<small>Signal ${new Date(h.t).toLocaleString()}${h.xt?'  Closed '+new Date(h.xt).toLocaleString():''}</small><div data-pl="${esc(h.id)}" class="${plCls(h)}" style="font-weight:600;margin-top:2px">${plTxt(h)}</div>`+
+  `${h.out!=='open'?`<small>${h.out==='tp'?'+'+(h.rr||2)+'R':'-1R'}  exit ${fmt(h.xp)}</small>`:''}<div class="row" style="margin:6px 0 0"><small>Tap to view on chart</small><button data-hd="${esc(h.id)}">Delete</button></div></div>`;
+};
 function renderHist(){
  const el=$('#hist');if(!el)return;
  const HL=HS.filter(HM),cl=HL.filter(h=>h.out!=='open'),w=cl.filter(h=>h.out==='tp').length,cur=cl.filter(h=>h.sym===S.sym&&h.tf===S.tf),wc=cur.filter(h=>h.out==='tp').length,b=S.bt||{w:0,l:0};
@@ -997,7 +1061,7 @@ if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();if(S.src==='gt'){const p0=document.getElementById('pageTitle');if(p0)p0.textContent='Memes'}
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=76">
+</script><link rel="stylesheet" href="auth.css?v=77">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1169,7 +1233,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=76"></script>
+<script src="auth.js?v=77"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
