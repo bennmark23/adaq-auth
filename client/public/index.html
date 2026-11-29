@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-29-v78 -->
+<!-- VERSION: 2026-11-29-v79 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -207,8 +207,8 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=78"></script>
-<script src="bubble.js?v=78"></script>
+<script src="icons.js?v=79"></script>
+<script src="bubble.js?v=79"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
 const SYNCK=['hist','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
@@ -350,7 +350,11 @@ async function load(){
   c=(await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}))}if(!c.length)throw 0}
  catch(e){
   if(want!==S.src+'|'+S.sym+'|'+S.tf)return;
-  if(S.src==='gt'){$('#st').textContent='No chart data yet';toast('No candle data for this memecoin on this timeframe yet. Try another timeframe.');S.c=[];S.px=0;draw();hdr();renderHist();return}
+  if(S.src==='gt'){
+   const st=$('#st');
+   if(e&&e.status===429){st.innerHTML='GeckoTerminal rate-limited. ';const rb=document.createElement('button');rb.id='gtRetry';rb.textContent='Retry';st.appendChild(rb);toast('Chart data is rate-limited. Retry in a moment or use Reload list.')}
+   else{st.textContent='No candle data for this memecoin on this timeframe';toast('No candles for this pool on '+S.tf+'. Try another timeframe or coin.')}
+   S.c=[];S.px=0;draw();hdr();renderHist();return}
   const bad=S.sym,fb=S.ok||{sym:'BTCUSDT',tf:'15m'};
   if(fb.sym!==S.sym||fb.tf!==S.tf){S.sym=fb.sym;S.tf=fb.tf;SV('sym',S.sym);SV('tf',S.tf);SYMS2=SYMS2.filter(x=>x!==bad);fillSyms();tfs();toast(bad+' is not available on Binance spot. Showing '+S.sym+' instead.');return load()}
   $('#st').textContent='No data for '+S.sym;return}
@@ -610,23 +614,33 @@ const mc=n=>!n?'?':'$'+(n>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(1)
 const GTF={'1m':['minute',1],'5m':['minute',5],'15m':['minute',15],'1h':['hour',1],'4h':['hour',4],'12h':['hour',12],'1d':['day',1]};
 const GTN={solana:'solana',ethereum:'eth',base:'base',bsc:'bsc',arbitrum:'arbitrum',polygon:'polygon_pos',avalanche:'avax'};
 const gtParse=j=>j.data.attributes.ohlcv_list.map(k=>({t:k[0]*1000,o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]})).sort((a,b)=>a.t-b.t);
-async function gtKlines(net,pool,tf,lim=300){const f=GTF[tf];if(!f)throw 0;return gtParse(await jget(`${location.origin}/api/market/geckoterminal/api/v2/networks/${net}/pools/${pool}/ohlcv/${f[0]}?aggregate=${f[1]}&limit=${lim}&currency=usd`))}
+const GTC={};
+async function gtFetch(u){const r=await fetch(u);if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e}return r.json()}
+async function gtKlines(net,pool,tf,lim=300){
+ const f=GTF[tf];if(!f)throw 0;
+ const key=net+'|'+pool+'|'+tf+'|'+lim,hit=GTC[key],now=Date.now();
+ if(hit&&now-hit.t<45e3)return hit.c;
+ try{
+  const c=gtParse(await gtFetch(`${location.origin}/api/market/geckoterminal/api/v2/networks/${net}/pools/${pool}/ohlcv/${f[0]}?aggregate=${f[1]}&limit=${lim}&currency=usd`));
+  if(!c.length)throw Object.assign(new Error('No candle data'),{empty:true});
+  GTC[key]={t:now,c};return c
+ }catch(e){if(hit&&now-hit.t<6e5)return hit.c;throw e}}
 async function gtPoll(){
  if(S.src!=='gt'||!S.gt||!S.c.length)return;const pool=S.gt.pool,tf=S.tf;
  try{const a=await gtKlines(S.gt.net,pool,tf,3);if(S.src!=='gt'||!S.gt||S.gt.pool!==pool||S.tf!==tf)return;
-  a.forEach(b=>{const L=S.c.at(-1);if(L&&L.t===b.t)S.c[S.c.length-1]=b;else if(!L||b.t>L.t){S.c.push(b);if(S.c.length>400)S.c.shift();S.hd=1}});tick()}catch(e){}}
-let MU=[],MUL=false,WM=[],scanningM=false;
+  a.slice(-3).forEach(b=>{const L=S.c.at(-1);if(L&&L.t===b.t)S.c[S.c.length-1]=b;else if(!L||b.t>L.t){S.c.push(b);if(S.c.length>400)S.c.shift();S.hd=1}});tick()}catch(e){}}
+let MU=[],MUL=false,MUERR=false,WM=[],scanningM=false;
 async function buildMU(){
  const out=[];
  try{const d=await alphaData();d.list.forEach(x=>out.push({kind:'new',symbol:x.p.baseToken.symbol,name:x.p.baseToken.name,chain:x.p.chainId,addr:x.p.baseToken.address,pool:x.p.pairAddress,pair:x.p,mcap:x.fdv||0}))}catch(e){}
  try{let d=await cg('meme',CG+'&category=meme-token&order=market_cap_desc&per_page=60&page=1');d=d.filter(c=>c.market_cap>=2e7&&c.total_volume>=2e6).sort((a,b)=>a.market_cap-b.market_cap);const pl=await platforms(d.map(c=>c.id));
   d.forEach(c=>{const p=pl[c.id]||{},k=['solana','base','ethereum','binance-smart-chain'].find(z=>p[z])||Object.keys(p).find(z=>DX[z]&&p[z]);if(!k||!DX[k])return;out.push({kind:'old',symbol:c.symbol.toUpperCase(),name:c.name,chain:DX[k],addr:p[k],pool:null,mcap:c.market_cap})})}catch(e){}
  return out}
-async function loadMU(){if(MUL)return;MUL=true;try{MU=await buildMU()}catch(e){}MUL=false;fillMU()}
+async function loadMU(){if(MUL)return;MUL=true;MUERR=false;try{MU=await buildMU()}catch(e){}MUERR=!MU.length;MUL=false;fillMU()}
 function fillMU(){
   if(S.src!=='gt')return;const cur=S.gt?MU.findIndex(m=>m.addr&&S.gt.addr&&m.addr===S.gt.addr||m.pool&&m.pool===S.gt.pool):-1;
   const el=$('#mmSym');if(!el)return;
-  el.innerHTML=`<option value="" disabled selected>${MU.length?'Select memecoin (new first, then old by market cap)':'Loading memecoins?'}</option>`+MU.map((m,i)=>`<option value="${i}">${m.kind==='new'?'NEW':'OLD'}  ${esc(m.symbol)}  ${esc(m.chain)}  ${mc(m.mcap)}</option>`).join('');
+  el.innerHTML=`<option value="" disabled selected>${MU.length?'Select memecoin (new first, then old by market cap)':MUERR?'Memecoin list unavailable — use Reload list':'Loading memecoins?'}</option>`+MU.map((m,i)=>`<option value="${i}">${m.kind==='new'?'NEW':'OLD'}  ${esc(m.symbol)}  ${esc(m.chain)}  ${mc(m.mcap)}</option>`).join('');
   el.value=cur>=0?String(cur):''}
 async function ensurePool(it){
  if(it.pool)return;const a=await jget(location.origin+'/api/market/dexscreener/tokens/v1/'+it.chain+'/'+it.addr);let b=null;
@@ -641,7 +655,7 @@ function proSet(on){
   if(S.pro){const u=proUrl();if(!u){S.pro=false}else{if(f.getAttribute('data-u')!==u){f.src=u;f.setAttribute('data-u',u)}f.style.display='block';if(cv)cv.style.display='none';if(z)z.style.display='none'}}
   if(!S.pro){f.style.display='none';if(cv)cv.style.display='block';if(z)z.style.display='';draw()}
   mBar()}
-function mBar(){const el=$(S.src==='gt'?'#mbarM':'#mbar');if(el)el.innerHTML=`<div class="row"><b>${S.src==='gt'?'Dexscreener chart':'TradingView chart'}</b><button class="mpro">${S.pro?'ADAQ chart':'Pro chart'}</button></div>`}
+function mBar(){const el=$(S.src==='gt'?'#mbarM':'#mbar');if(el)el.innerHTML=`<div class="row"><b>${S.src==='gt'?'Dexscreener chart':'TradingView chart'}</b>${S.src==='gt'?'<button class="mreload">Reload list</button>':''}<button class="mpro">${S.pro?'ADAQ chart':'Pro chart'}</button></div>`}
 function selectMeme(it,keepHv){
  S.bannerLocked=false;
  ensurePool(it).then(()=>{
@@ -649,14 +663,14 @@ function selectMeme(it,keepHv){
   S.sym='MEME:'+it.chain+':'+it.pool+':'+it.symbol;SV('msel',{gt:S.gt,sym:S.sym,tf:S.tf});if(!keepHv)S.hv=null;
   MODES.meme=snapMode();fillMU();tfs();mBar();load();chg()}).catch(()=>toast("Couldn't find a trading pool for "+it.symbol+'.'))}
 async function scanMemes(){
- if(scanningM)return;scanningM=true;['wescanm'].forEach(id=>{const x=$('#'+id);if(x)x.textContent='Scanning?'});
+ if(scanningM||S.tab!=='mm')return;scanningM=true;['wescanm'].forEach(id=>{const x=$('#'+id);if(x)x.textContent='Scanning?'});
  try{
   if(!MU.length)MU=await buildMU();
-  const items=MU.slice(0,8);await Promise.all(items.map(it=>ensurePool(it).catch(()=>{})));
-  const jobs=[];items.filter(it=>it.pool).forEach(it=>['5m','15m','1h'].forEach(tf=>jobs.push([it,tf])));const found=[];
-  for(let i=0;i<jobs.length;i+=3){
-   await Promise.all(jobs.slice(i,i+3).map(async([it,tf])=>{try{const c=await gtKlines(GTN[it.chain]||it.chain,it.pool,tf),sg=activeSig(c);if(sg)found.push({it,tf,s:sg})}catch(e){}}));
-   await new Promise(r=>setTimeout(r,1500))}
+  const items=MU.slice(0,5);await Promise.all(items.map(it=>ensurePool(it).catch(()=>{})));
+  const jobs=[];items.filter(it=>it.pool).forEach(it=>['15m','1h'].forEach(tf=>jobs.push([it,tf])));const found=[];
+  for(let i=0;i<jobs.length;i+=2){
+   await Promise.all(jobs.slice(i,i+2).map(async([it,tf])=>{try{const c=await gtKlines(GTN[it.chain]||it.chain,it.pool,tf),sg=activeSig(c);if(sg)found.push({it,tf,s:sg})}catch(e){}}));
+   await new Promise(r=>setTimeout(r,2000))}
   found.sort((a,b)=>(b.s.t+TFMS[b.tf])-(a.s.t+TFMS[a.tf]));WM=found}catch(e){}
  scanningM=false;renderWE();fillMU()}
 const pct=(a,b)=>b?Math.round(a/b*100)+'%':'?';
@@ -916,6 +930,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.unw){WL=WL.filter(x=>x!==d.unw);SV('wallets',WL);renderWL()}
  else if(d.hd){HS=HS.filter(h=>h.id!==d.hd);SV('hist',HS);renderHist()}
  else if(b.classList.contains('mpro'))proSet(!S.pro)
+  else if(b.classList.contains('mreload')){MU=[];MUERR=false;MUL=false;loadMU();toast('Reloading memecoin list?')}
+  else if(b.id==='gtRetry'){load();toast('Retrying chart data?')}
   else if(b.classList.contains('hvx')){S.hv=null;hvBar();draw()}
  else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS=HS.filter(h=>!HM(h));SV('hist',HS);renderHist()}}
  else if(b.id==='wadd')watch($('#wi').value.trim())});
@@ -1068,7 +1084,7 @@ const pickWE=e=>{const f=WE[+e.target.value];e.target.value='';if(!f)return;acti
 const pickWM=e=>{const f=WM[+e.target.value];e.target.value='';if(!f)return;activateMode('gt');S.bannerLocked=false;S.hv=null;S.tf=f.tf;MODES.meme=snapMode();tfs();selectMeme(f.it);window.scrollTo({top:0,behavior:'smooth'})};
 $('#we').onchange=pickWE;$('#we2').onchange=pickWE;$('#wem').onchange=pickWM;
 $('#wa').checked=LS('wa',true);$('#wa').onchange=e=>SV('wa',e.target.checked);
-$('#wescan').onclick=scanEntries;$('#wescan2').onclick=scanEntries;$('#wescanm').onclick=scanMemes;setInterval(scanEntries,18e4);setInterval(scanMemes,3e5);
+$('#wescan').onclick=scanEntries;$('#wescan2').onclick=scanEntries;$('#wescanm').onclick=scanMemes;setInterval(scanEntries,18e4);setInterval(scanMemes,6e5);
 $('#cu').value=LS('cu','');$('#ct').value=LS('ct','');
 $('#cc').onclick=async()=>{SV('cu',$('#cu').value.trim());SV('ct',$('#ct').value.trim());setCst('Connecting...');const ss=document.getElementById('srvStatus');try{await api('/health');setCst('Connected.');if(ss){ss.textContent='Server address applied: '+$('#cu').value.trim();ss.style.color='#16c784'}loadAnnouncements();connectWS()}catch(e){setCst(e.message);if(ss){ss.textContent='Connection failed';ss.style.color='#ea3943'}}};
 $('#cp').onclick=enablePush;$('#cs').onclick=syncPull;
@@ -1099,7 +1115,7 @@ if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=78">
+</script><link rel="stylesheet" href="auth.css?v=79">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1271,7 +1287,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=78"></script>
+<script src="auth.js?v=79"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>

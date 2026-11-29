@@ -792,7 +792,7 @@ app.post('/api/push/subscribe', auth, (req, res) => {
   res.json({ ok: true });
 });
 app.get('/api/config/limits', auth, (req, res) => res.json({ max_file_mb: MAX_FILE_MB, max_voice_seconds: MAX_VOICE_SECONDS, max_files_day: MAX_FILES_DAY }));
-  app.get('/api/health', (req, res) => res.json({ ok: true, adaq: true, version: '2026-11-29-v78' }));
+  app.get('/api/health', (req, res) => res.json({ ok: true, adaq: true, version: '2026-11-29-v79' }));
 
 // ---- Market / news / external API proxy (browser-side CORS-safe) ----
 const MARKET_PROXIES = [
@@ -807,20 +807,45 @@ const MARKET_PROXIES = [
   { prefix: 'gopluslabs', base: 'https://api.gopluslabs.io' },
   { prefix: 'rss2json', base: 'https://api.rss2json.com' },
 ];
+const MARKET_CACHE = new Map();
+const MARKET_INFLIGHT = new Map();
+const MARKET_TTL = { binance: 10e3, coingecko: 120e3, dexscreener: 60e3, geckoterminal: 60e3, rugcheck: 60e3, gopluslabs: 60e3 };
+function marketSend(res, hit, tag) {
+  res.status(hit.status);
+  if (hit.ct) res.set('content-type', hit.ct);
+  res.set('X-ADAQ-Cache', tag);
+  res.send(hit.text);
+}
 app.use('/api/market', async (req, res) => {
   try {
     const rel = req.path.replace(/^\/+/, '');
     const prox = MARKET_PROXIES.filter(p => rel === p.prefix || rel.startsWith(p.prefix + '/')).sort((a, b) => b.prefix.length - a.prefix.length)[0];
     if (!prox) return res.status(404).json({ error: 'Not found' });
     const upstream = prox.base + rel.slice(prox.prefix.length) + (req.query ? '?' + new URLSearchParams(req.query).toString() : '');
+    const cacheable = req.method === 'GET' || req.method === 'HEAD';
+    const cached = cacheable ? MARKET_CACHE.get(upstream) : null;
+    const ttl = MARKET_TTL[prox.prefix] || 30e3;
+    if (cached && Date.now() - cached.t < ttl) return marketSend(res, cached, 'hit');
     const init = { method: req.method, headers: { 'content-type': 'application/json', accept: '*/*' } };
     if (req.method !== 'GET' && req.method !== 'HEAD') init.body = JSON.stringify(req.body || {});
-    const r = await fetch(upstream, init);
-    const text = await r.text();
-    res.status(r.status);
-    const ct = r.headers.get('content-type');
-    if (ct) res.set('content-type', ct);
-    res.send(text);
+    let hit;
+    if (cacheable && MARKET_INFLIGHT.has(upstream)) {
+      hit = await MARKET_INFLIGHT.get(upstream);
+    } else {
+      const pending = (async () => {
+        const r = await fetch(upstream, init);
+        const value = { status: r.status, ct: r.headers.get('content-type'), text: await r.text(), t: Date.now() };
+        if (cacheable && r.ok) {
+          if (MARKET_CACHE.size > 500) MARKET_CACHE.delete(MARKET_CACHE.keys().next().value);
+          MARKET_CACHE.set(upstream, value);
+        }
+        return value;
+      })();
+      if (cacheable) MARKET_INFLIGHT.set(upstream, pending);
+      try { hit = await pending; } finally { if (cacheable) MARKET_INFLIGHT.delete(upstream); }
+    }
+    if (hit.status >= 400 && cached) return marketSend(res, cached, 'stale');
+    marketSend(res, hit, 'miss');
   } catch (e) { res.status(502).json({ error: 'Proxy error' }); }
 });
 
