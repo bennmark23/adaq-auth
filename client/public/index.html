@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-29-v79 -->
+<!-- VERSION: 2026-11-30-v80 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -127,6 +127,7 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
  <div class="row" style="margin-top:8px"><small>Size (USD) saved with each new signal</small><input id="csz" type="number" inputmode="decimal" style="width:130px"></div>
  <div id="plan" class="card"></div>
  <div id="hist"></div>
+ <div id="lessonPanel"></div>
 </section>
 
 <section id="v-mk" hidden>
@@ -207,11 +208,11 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=79"></script>
-<script src="bubble.js?v=79"></script>
+<script src="icons.js?v=80"></script>
+<script src="bubble.js?v=80"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
-const SYNCK=['hist','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
+const SYNCK=['hist','analysis','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
 let dirty=false,syncT=0,syApplying=false;
 // Shared by all tabs in this browser, different on other devices. Used so sync does
 // not mirror state between tabs of the same browser (admin vs user accounts).
@@ -258,6 +259,7 @@ function syApply(m){
   SYNCK.forEach(k=>{if(k in m.data)sessionStorage.setItem(k,JSON.stringify(m.data[k]))});
   syTs=m.ts;sessionStorage.setItem('syts',JSON.stringify(syTs));
   if('hist' in m.data){HS=LS('hist',[]);HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});renderHist()}
+  if('analysis' in m.data){AN=LS('analysis',[]);renderLessonPanel()}
   if('paper' in m.data){P=LS('paper',{open:[],closed:[]});renderPos()}
   if('wallets' in m.data){WL=LS('wallets',[]);renderWL()}
   let needLoad=false;
@@ -316,7 +318,7 @@ const TFS=['1s','1m','3m','5m','15m','30m','1h','2h','4h','6h','8h','12h','1d','
 const STK=['AAPL','MSFT','NVDA','TSLA','AMZN','GOOGL','META','AMD','SPY','QQQ'];
 const CG=location.origin+'/api/market/coingecko/api/v3/coins/markets?vs_currency=usd&price_change_percentage=24h&sparkline=false';
 const S={sym:LS('sym','BTCUSDT'),tf:LS('tf','15m'),c:[],sig:null,px:0,ws:null,tab:'chart',mk:'picks',mm:'mc',all:false,side:1,atr:0,key:null,ready:false,e20:[],pan:0,vis:0,mint:null,bannerLocked:true,src:'cex',gt:null,gtPair:null,csym:null,pro:false};
-let P=LS('paper',{open:[],closed:[]}),PR={},HS=LS('hist',[]),SYMS2=SYMS.slice();
+let P=LS('paper',{open:[],closed:[]}),PR={},HS=LS('hist',[]),AN=LS('analysis',[]),SYMS2=SYMS.slice();
 const SMODE_KEYS=['sym','tf','c','sig','px','ws','ready','e20','pan','vis','bannerLocked','src','gt','gtPair','csym','pro','key','hdr','hd','hv','stickyKey','stickySig','bt','ok','mint'];
 const MODES={cex:null,meme:null};
 function snapMode(){const o={};SMODE_KEYS.forEach(k=>o[k]=S[k]);return o}
@@ -420,9 +422,18 @@ function sigAt(c,X,i){
  const fvg=side>0?(c[i].l>c[i-1].h):(c[i].h<c[i-1].l);
  const bos=side>0?(k.c>priorHi):(k.c<priorLo);
  const tags=['EMA'];if(sweep)tags.push('SWEEP');if(bos)tags.push('BOS');tags.push(fvg?'FVG':'OB');
- const reason=(side>0
+ let reason=(side>0
   ?`Bullish EMA stack held the EMA20 pullback; close ${k.c>k.o?'confirmed':'held'} with ${volx.toFixed(1)}x volume and ADX ${x[i].toFixed(0)}.`
   :`Bearish EMA stack capped the EMA20 rally; close ${k.c<k.o?'confirmed':'held'} with ${volx.toFixed(1)}x volume and ADX ${x[i].toFixed(0)}.`);
+ const lx={side,tags,rsi:r[i],adx:x[i]||0,adxPrev:x[i-5]||x[i]||0,volx,
+  emaDist:Math.abs(cl[i]-e20[i])/(a[i]||1),stopR:Math.abs(en-(en-side*risk))/(a[i]||1),
+  aligned:side>0?(e20[i]>e50[i]&&e50[i]>e200[i]&&cl[i]>e200[i]):(e20[i]<e50[i]&&e50[i]<e200[i]&&cl[i]<e200[i]),result:'open',bars:0};
+ const learned=patternRules(),active=evalLessonRules(lx);
+ const bad=active.filter(z=>learned.avoid.some(y=>y.key===z.key));
+ const good=active.filter(z=>learned.repeat.some(y=>y.key===z.key));
+ if(bad.some(z=>learned.avoid.find(y=>y.key===z.key).sl>=3))return null;
+ if(bad.length){q=Math.max(40,q-12*bad.length);tags.push('AVOID');reason+=' Pattern alert: '+bad.map(z=>z.label).join(', ')+'.'}
+ if(good.length){q=Math.min(100,q+5*good.length);tags.push('PATTERN');reason+=' Pattern edge: '+good.map(z=>z.label).join(', ')+'.'}
  const invalidation='close '+(side>0?'below ':'above ')+fmt(ext);
  return{side,i,t:k.t,en,sl:en-side*risk,tp:en+side*risk*rr,rsi:r[i],rr,q,
   stage:'entry',bias:side>0?'bullish':'bearish',setup:side>0?'pullback to EMA20':'rally to EMA20',
@@ -582,6 +593,56 @@ function openHist(id){const h=HS.find(x=>x.id===id);if(!h)return;S.bannerLocked=
  if(h.src==='gt'){show('mm');S.tf=h.tf;MODES.meme=snapMode();tfs();selectMeme({symbol:h.sym.split(':').slice(3).join(':'),chain:h.chain,pool:h.pool,addr:'',name:''},true);return}
  show('chart');if(h.sym!==S.sym||h.tf!==S.tf){if(!SYMS2.includes(h.sym))SYMS2.unshift(h.sym);S.sym=h.sym;S.tf=h.tf;SV('sym',h.sym);SV('tf',h.tf);MODES.cex=snapMode();fillSyms();tfs();load();chg()}else{hvBar();focusHv()}}
 const TFMS={'5m':3e5,'15m':9e5,'30m':18e5,'1h':36e5,'2h':72e5,'4h':144e5,'1d':864e5};
+const TFMS2=Object.assign({},TFMS,{'1s':1e3,'3m':18e4,'6h':216e5,'8h':288e5,'12h':432e5,'3d':2592e5,'1w':6048e5,'1M':2592e6});
+const LESSON_RULES=[
+ {key:'adx_lt20',label:'ADX below 20 (chop)',kind:'avoid'},
+ {key:'adx_falling',label:'ADX falling into the entry',kind:'avoid'},
+ {key:'rsi_exhaust',label:'RSI exhaustion at entry',kind:'avoid'},
+ {key:'rsi_against',label:'RSI against the trade side',kind:'avoid'},
+ {key:'ema_against',label:'EMA stack against the trade side',kind:'avoid'},
+ {key:'stretched',label:'Entry more than 1.2 ATR from EMA20',kind:'avoid'},
+ {key:'thin_volume',label:'Volume below the 20-candle average',kind:'avoid'},
+ {key:'tight_stop',label:'Stop closer than 1 ATR',kind:'avoid'},
+ {key:'no_structure',label:'No BOS / sweep / FVG confirmation',kind:'avoid'},
+ {key:'sweep_failed',label:'Liquidity sweep failed to hold',kind:'avoid'},
+ {key:'ema_aligned',label:'EMA stack aligned with the side',kind:'repeat'},
+ {key:'adx_strong',label:'ADX at least 25 and rising',kind:'repeat'},
+ {key:'volume_surge',label:'Volume at least 1.3x average',kind:'repeat'},
+ {key:'rsi_band',label:'RSI inside the trend band',kind:'repeat'},
+ {key:'structure',label:'BOS / sweep / FVG confirmed',kind:'repeat'},
+ {key:'stop_1atr',label:'Stop at least 1 ATR away',kind:'repeat'},
+ {key:'fast_tp',label:'TP reached within 12 candles',kind:'repeat'}
+];
+let PATTERN_CACHE=null,PATTERN_STAMP='';
+function evalLessonRules(x){
+ const on=[],t=x.tags||[],s=x.side,r=x.rsi,ad=x.adx,prev=x.adxPrev,vol=x.volx,ed=x.emaDist,sr=x.stopR;
+ const add=k=>{const q=LESSON_RULES.find(z=>z.key===k);if(q)on.push(q)};
+ if(ad<20)add('adx_lt20');
+ if(isFinite(prev)&&ad<prev)add('adx_falling');
+ if((s>0&&r>70)||(s<0&&r<30))add('rsi_exhaust');
+ if((s>0&&r<50)||(s<0&&r>50))add('rsi_against');
+ if(!x.aligned)add('ema_against');
+ if(ed>1.2)add('stretched');
+ if(vol<.9)add('thin_volume');
+ if(sr<1)add('tight_stop');
+ if(!t.some(z=>['BOS','SWEEP','FVG','OB'].includes(z)))add('no_structure');
+ if(x.result==='sl'&&t.includes('SWEEP'))add('sweep_failed');
+ if(x.aligned)add('ema_aligned');
+ if(ad>=25&&isFinite(prev)&&ad>prev)add('adx_strong');
+ if(vol>=1.3)add('volume_surge');
+ if((s>0&&r>=50&&r<=70)||(s<0&&r>=30&&r<=50))add('rsi_band');
+ if(t.some(z=>['BOS','SWEEP','FVG'].includes(z)))add('structure');
+ if(sr>=1)add('stop_1atr');
+ if(x.result==='tp'&&x.bars<=12)add('fast_tp');
+ return on}
+function patternRules(){
+ const stamp=AN.map(a=>(a.id||'')+':'+(a.created||0)).join('|');
+ if(PATTERN_CACHE&&PATTERN_STAMP===stamp)return PATTERN_CACHE;
+ const cnt=(key,res)=>AN.filter(a=>a.result===res&&Array.isArray(a.rules)&&a.rules.includes(key)).length;
+ const avoid=LESSON_RULES.filter(r=>r.kind==='avoid').map(r=>({key:r.key,label:r.label,sl:cnt(r.key,'sl'),tp:cnt(r.key,'tp')})).filter(r=>r.sl>=2&&r.sl>r.tp).sort((a,b)=>b.sl-a.sl);
+ const repeat=LESSON_RULES.filter(r=>r.kind==='repeat').map(r=>({key:r.key,label:r.label,tp:cnt(r.key,'tp'),sl:cnt(r.key,'sl')})).filter(r=>r.tp>=2&&r.tp>r.sl).sort((a,b)=>b.tp-a.tp);
+ PATTERN_CACHE={avoid,repeat};PATTERN_STAMP=stamp;return PATTERN_CACHE}
+
 let WE=[],WK=null,scanning=false;
 function activeSig(c){
  const n=c.length;if(n<120)return null;const X=ind(c);
@@ -686,13 +747,77 @@ const hCard=h=>{
   `<div class="bc" style="margin-top:4px"><span class="${L?'bull':'bear'}">BIAS ${esc(m.bias.toUpperCase())}</span><span>SETUP ${esc(m.setup.toUpperCase())}</span>${m.tags.map(t=>`<span class="${t==='FVG'||t==='SWEEP'?'warn':''}">${esc(t)}</span>`).join('')}</div>`+
   `<div class="why" style="margin-top:4px"><b>Why:</b> ${esc(m.reason)}</div><div class="inv"><b>Invalid:</b> ${esc(m.invalidation)}</div>`+
   `<small>Signal ${new Date(h.t).toLocaleString()}${h.xt?'  Closed '+new Date(h.xt).toLocaleString():''}</small><div data-pl="${esc(h.id)}" class="${plCls(h)}" style="font-weight:600;margin-top:2px">${plTxt(h)}</div>`+
-  `${h.out!=='open'?`<small>${h.out==='tp'?'+'+(h.rr||2)+'R':'-1R'}  exit ${fmt(h.xp)}</small>`:''}<div class="row" style="margin:6px 0 0"><small>Tap to view on chart</small><button data-hd="${esc(h.id)}">Delete</button></div></div>`;
+  `${h.out!=='open'?`<small>${h.out==='tp'?'+'+(h.rr||2)+'R':'-1R'}  exit ${fmt(h.xp)}</small>`:''}<div class="row" style="margin:6px 0 0"><small>Tap to view on chart</small>${h.src?'':`<button data-an="${esc(h.id)}">Analyze this entry</button>`}<button data-hd="${esc(h.id)}">Delete</button></div></div>`;
 };
 function renderHist(){
  const el=$(S.src==='gt'?'#mmhist':'#hist');if(!el)return;
  const HL=HS.filter(HM),cl=HL.filter(h=>h.out!=='open'),w=cl.filter(h=>h.out==='tp').length,cur=cl.filter(h=>h.sym===S.sym&&h.tf===S.tf),wc=cur.filter(h=>h.out==='tp').length,b=S.bt||{w:0,l:0};
  el.innerHTML=`<div class="card"><b>Signal accuracy</b><div class="grid" style="margin-top:6px"><div><small>This coin  ${esc(S.tf)} (tracked)</small><div style="font-size:18px">${pct(wc,cur.length)} <small>${wc}/${cur.length}</small></div></div><div><small>All tracked signals</small><div style="font-size:18px">${pct(w,cl.length)} <small>${w}/${cl.length}</small></div></div><div><small>Backtest  loaded candles</small><div style="font-size:18px">${pct(b.w,b.w+b.l)} <small>${b.w}/${b.w+b.l}</small></div></div><div><small>Open signals</small><div style="font-size:18px">${HL.length-cl.length}</div></div></div><small>Accuracy = signals that hit take profit before stop loss. Past results do not guarantee future results.</small></div><div class="row" style="margin-top:10px"><b>Signal history</b>${HL.length?'<button id="hclr">Clear all</button>':''}</div>`+(HL.length?HL.map(hCard).join(''):'<small>When a signal hits take profit or stop loss, it is logged here with the details.</small>');
+ if(S.src!=='gt')renderLessonPanel()
 }
+async function analyzeHistory(id){
+  const h=HS.find(x=>x.id===id);if(!h||h.src){toast('Only CEX entries can be analyzed here.');return}
+  toast('Analyzing this entry...');
+  const step=TFMS2[h.tf]||9e5;
+  const fetchRange=async(a,b)=>{
+   const u=`${BASE}/klines?symbol=${encodeURIComponent(h.sym)}&interval=${h.tf}&limit=500&startTime=${Math.max(0,a)}&endTime=${Math.max(0,b)}`;
+   const r=await fetch(u);if(!r.ok)throw 0;
+   return (await r.json()).map(k=>({t:k[0],o:+k[1],h:+k[2],l:+k[3],c:+k[4],v:+k[5]}))};
+  try{
+   let c=await fetchRange(h.t-150*step,h.t+150*step);
+   if(h.xt&&h.xt>(c.at(-1)||{t:0}).t)c=c.concat(await fetchRange(h.xt-150*step,h.xt+60*step));
+   const seen=new Map(c.map(k=>[k.t,k]));c=[...seen.values()].sort((a,b)=>a.t-b.t);
+   const i=c.findIndex(k=>k.t===h.t);if(i<30)throw 0;
+   const X=ind(c),k=c[i],risk=Math.abs(h.en-h.sl)||1;
+   const avg=c.slice(Math.max(0,i-20),i).reduce((t,z)=>t+z.v,0)/Math.min(20,i)||1;
+   const m=sigMeta(h);
+   const ctx={side:h.side,tags:m.tags,rsi:X.r[i],adx:X.x[i]||0,adxPrev:X.x[i-5]||X.x[i]||0,
+    volx:k.v/avg,body:(k.h-k.l)?Math.abs(k.c-k.o)/(k.h-k.l):0,pos:(k.h-k.l)?(k.c-k.l)/(k.h-k.l):.5,
+    emaDist:Math.abs(X.cl[i]-X.e20[i])/(X.a[i]||1),stopR:risk/(X.a[i]||1),
+    aligned:h.side>0?(X.e20[i]>X.e50[i]&&X.e50[i]>X.e200[i]&&X.cl[i]>X.e200[i]):(X.e20[i]<X.e50[i]&&X.e50[i]<X.e200[i]&&X.cl[i]<X.e200[i]),
+    result:h.out,bars:0,bias:m.bias,setup:m.setup,reason:m.reason};
+   const jEnd=h.xt?c.findIndex(z=>z.t===h.xt):-1,end=jEnd>=0?jEnd:c.length-1;
+   let mfe=0,mae=0;
+   for(let j=i+1;j<=end;j++){
+    const fav=h.side>0?(c[j].h-h.en)/risk:(h.en-c[j].l)/risk;
+    const adv=h.side>0?(h.en-c[j].l)/risk:(c[j].h-h.en)/risk;
+    if(fav>mfe)mfe=fav;if(adv>mae)mae=adv;ctx.bars++}
+   const all=evalLessonRules(ctx);
+   const relevant=h.out==='sl'?all.filter(r=>r.kind==='avoid'):h.out==='tp'?all.filter(r=>r.kind==='repeat'):all;
+   const top=relevant[0];
+   const headline=h.out==='tp'?`Take-profit pattern: ${top?top.label:'trend continuation held'}`:h.out==='sl'?`Stop-loss lesson: ${top?top.label:'structure failed'}`:'Still open — no final lesson yet';
+   const rec={id:h.id,coin:h.sym,tf:h.tf,side:h.side,result:h.out,t:h.t,xt:h.xt||null,
+    entry:h.en,stop:h.sl,tp:h.tp,exit:h.xp||null,rr:h.rr||2,q:h.q||0,
+    mfeR:Math.round(mfe*100)/100,maeR:Math.round(mae*100)/100,bars:ctx.bars,minutes:Math.round(ctx.bars*step/6e4),
+    ctx,rules:all.map(r=>r.key),labels:relevant.map(r=>r.label),headline,created:Date.now(),source:'cex'};
+   AN=AN.filter(a=>a.id!==id);AN.unshift(rec);AN=AN.slice(0,500);
+   SV('analysis',AN);PATTERN_CACHE=null;renderLessonPanel();toast('Analysis saved to memory.');openAnalysis(id)
+  }catch(e){toast('Could not load enough candles for that entry.')}}
+
+function renderLessonPanel(){
+  const el=$('#lessonPanel');if(!el)return;
+  const rows=AN.filter(a=>a.source!=='gt'),L=patternRules();
+  const fmtRules=(list,key)=>list.slice(0,3).map(r=>`${esc(r.label)} (${r[key]} ${key==='sl'?'losses':'wins'})`).join(', ')||'not enough samples yet';
+  el.innerHTML=`<div class="card" style="margin-top:10px"><div class="row"><b>Entry analysis memory</b>${rows.length?'<button id="anclr">Clear</button>':''}</div>`+
+   `<small>Saved lessons from “Analyze this entry”. Used so repeated stop-loss structures are avoided and repeatable take-profit structures are favoured.</small>`+
+   `<div class="why" style="margin-top:6px"><b>Avoid now:</b> ${fmtRules(L.avoid,'sl')}</div>`+
+   `<div class="why"><b>Repeat now:</b> ${fmtRules(L.repeat,'tp')}</div>`+
+   (rows.length?rows.map(a=>`<div class="card" data-anview="${esc(a.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${a.result==='tp'?'g':a.result==='sl'?'rd':''}">${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}</b><span class="bd ${a.result==='tp'?'bull':a.result==='sl'?'bear':''}">${a.result==='tp'?'Take profit':a.result==='sl'?'Stop loss':'Open'}</span></div><small>${esc(a.headline)}</small><br><small>Saved ${new Date(a.created).toLocaleString()}</small></div>`).join(''):'<small>No analyzed entries yet. Tap “Analyze this entry” on a signal below.</small>')+`</div>`}
+
+function openAnalysis(id){
+  const a=AN.find(x=>x.id===id);if(!a)return;
+  const c=a.ctx||{},d=$('#dt'),L=patternRules();
+  const bullets=(a.labels||[]).map(x=>`<li>${esc(x)}</li>`).join('')||'<li>No repeated rule yet — treated as unique price action.</li>';
+  d.hidden=false;
+  d.innerHTML=`<div class="sheet"><div class="row"><div><b>${a.result==='tp'?'Take-profit':a.result==='sl'?'Stop-loss':'Open-entry'} analysis</b><br><small>${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}  ${a.rr||2}R</small></div><button id="dx" class="icon-btn" aria-label="Close">×</button></div>`+
+   `<div class="grid" style="margin-top:8px"><div><small>Entry</small><div>${fmt(a.entry)}</div></div><div><small>Stop</small><div class="rd">${fmt(a.stop)}</div></div><div><small>TP1</small><div class="g">${fmt(a.tp)}</div></div><div><small>Exit</small><div>${a.exit?fmt(a.exit):'still open'}</div></div><div><small>Max favorable</small><div class="g">${a.mfeR}R</div></div><div><small>Max adverse</small><div class="rd">${a.maeR}R</div></div><div><small>Bars</small><div>${a.bars} (${a.minutes} min)</div></div><div><small>Quality</small><div>${a.q||'?'}/100</div></div></div>`+
+   `<div class="why" style="margin-top:8px"><b>Market structure at entry:</b> ${esc(c.bias||'?')} · ${esc(c.setup||'?')} · ${(c.tags||[]).map(t=>esc(t)).join(' / ')||'—'}</div>`+
+   `<div class="why"><b>Indicators:</b> RSI ${Number(c.rsi||0).toFixed(0)} · ADX ${Number(c.adx||0).toFixed(0)} · ATR distance ${Number(c.emaDist||0).toFixed(2)} · Volume ${Number(c.volx||0).toFixed(2)}x · Stop ${Number(c.stopR||0).toFixed(2)} ATR</div>`+
+   `<div class="why"><b>Original reason:</b> ${esc(c.reason||'—')}</div>`+
+   `<div class="${a.result==='sl'?'inv':'why'}" style="margin-top:6px"><b>${a.result==='sl'?'Why the stop was hit':a.result==='tp'?'Why take profit hit':'Current movement'}:</b><ul style="margin:4px 0 0">${bullets}</ul></div>`+
+   `<div class="why" style="margin-top:6px"><b>Pattern memory:</b> avoid ${L.avoid.length?L.avoid.slice(0,3).map(r=>`${esc(r.label)} (${r.sl}L/${r.tp}W)`).join(', '):'not enough samples'} · repeat ${L.repeat.length?L.repeat.slice(0,3).map(r=>`${esc(r.label)} (${r.tp}W/${r.sl}L)`).join(', '):'not enough samples'}</div>`+
+   `<small>Automated back-analysis of simulated signals. Past results do not guarantee future results.</small></div>`;
+  d.onclick=e=>{if(e.target===d)d.hidden=true};$('#dx').onclick=()=>d.hidden=true}
 function fillSyms(){const o=SYMS2.map(x=>`<option>${x}</option>`).join('');$('#sym2').innerHTML=o;const cx=(S.src==='gt'&&MODES.cex)?MODES.cex:S;$('#sym2').value=cx.sym||'BTCUSDT';if(S.src!=='gt'){$('#sym').innerHTML=o;$('#sym').value=S.sym}}
 async function loadSyms(){try{const a=await jget(BASE+'/ticker/24hr'),l=a.filter(x=>x.symbol.endsWith('USDT')&&!/(UP|DOWN|BULL|BEAR)USDT$/.test(x.symbol)&&+x.quoteVolume>1e6).sort((p,q)=>q.quoteVolume-p.quoteVolume).slice(0,300).map(x=>x.symbol);if(!l.includes(S.sym))l.unshift(S.sym);SYMS2=l;fillSyms()}catch(e){}scanEntries()}
 function setSym(sym){if(!SYMS2.includes(sym))SYMS2.unshift(sym);S.sym=sym;SV('sym',sym);fillSyms();load();chg()}
@@ -929,11 +1054,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.h)holdings(d.h);else if(d.watch)watch(d.watch);
  else if(d.unw){WL=WL.filter(x=>x!==d.unw);SV('wallets',WL);renderWL()}
  else if(d.hd){HS=HS.filter(h=>h.id!==d.hd);SV('hist',HS);renderHist()}
+ else if(d.an){analyzeHistory(d.an)}
  else if(b.classList.contains('mpro'))proSet(!S.pro)
   else if(b.classList.contains('mreload')){MU=[];MUERR=false;MUL=false;loadMU();toast('Reloading memecoin list?')}
   else if(b.id==='gtRetry'){load();toast('Retrying chart data?')}
   else if(b.classList.contains('hvx')){S.hv=null;hvBar();draw()}
  else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS=HS.filter(h=>!HM(h));SV('hist',HS);renderHist()}}
+ else if(b.id==='anclr'){if(confirm('Delete all saved entry analyses?')){AN=[];SV('analysis',AN);PATTERN_CACHE=null;renderLessonPanel()}}
  else if(b.id==='wadd')watch($('#wi').value.trim())});
 async function stocks(){
  const k=LS('fh',''),el=$('#mkc');
@@ -1100,7 +1227,7 @@ $('#sycpy').onclick=async()=>{try{await navigator.clipboard.writeText($('#syc').
 $('#csz').value=LS('csz',10000);$('#csz').oninput=e=>SV('csz',+e.target.value||0);
 $('#rrs').value=String(LS('rr',1));$('#rrs').onchange=e=>{const b=document.getElementById('rrApply');if(b)b.disabled=false};
 function applySignalTarget(){const s=document.getElementById('rrs'),b=document.getElementById('rrApply');if(!b||b.disabled)return;SV('rr',+s.value);b.disabled=true;load();scanEntries();scanMemes();toast('Successfully Applied Signal Target',3000)}
-mBar();renderWE();HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});SV('hist',HS);
+mBar();renderWE();HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});SV('hist',HS);AN.forEach(a=>{if(!a.rules)a.rules=[];if(!a.labels)a.labels=[]});renderLessonPanel();
 setInterval(resolveOpen,6e4);setTimeout(resolveOpen,6000);setInterval(gtPoll,1e4);
 window.addEventListener('resize',draw);
 sessions();setInterval(sessions,30000);setInterval(poll,3000);setInterval(chg,10000);
@@ -1109,13 +1236,14 @@ $('#na').checked=LS('na',true);$('#na').onchange=e=>SV('na',e.target.checked);
 $('#nn').checked=LS('nn',false);$('#nn').onchange=e=>SV('nn',e.target.checked);
 setInterval(pollNews,60000);setInterval(()=>{if(S.tab==='nw'&&userRole())loadFeedAuthors()},30000);
 ['#hist','#mmhist'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-hv]');if(c)openHist(c.dataset.hv)})});
+document.addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-anview]');if(c)openAnalysis(c.dataset.anview)});
 const BAD=['MANYUCOINUSDT','ZBCNUSDT','MANYUUSDT'];
 HS=HS.filter(h=>!BAD.includes(h.sym));SV('hist',HS);P.open=P.open.filter(t=>!BAD.includes(t.sym));P.closed=P.closed.filter(t=>!BAD.includes(t.sym));SV('paper',P);
 if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=79">
+</script><link rel="stylesheet" href="auth.css?v=80">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1287,7 +1415,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=79"></script>
+<script src="auth.js?v=80"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
