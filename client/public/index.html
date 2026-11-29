@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-30-v84 -->
+<!-- VERSION: 2026-11-30-v85 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -51,6 +51,13 @@ canvas{width:100%;height:340px;display:block;background:var(--card);border-radiu
 #dt.anamodal .sheet{position:relative;border-radius:16px;padding:18px 16px 16px;width:min(100%,460px);max-height:82vh;box-shadow:0 18px 60px rgba(0,0,0,.55)}
 #dt.anamodal .ana-close{position:absolute;top:8px;right:8px;z-index:1}
 #dt.anamodal .sheet>.row:first-of-type{padding-right:40px}
+.ana-tools{position:relative;display:flex;align-items:center;gap:2px}
+.ana-menu{position:absolute;right:0;top:44px;z-index:5;min-width:132px;padding:4px;background:var(--card);border:1px solid var(--bd);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+.ana-menu button{display:block;width:100%;border:0;background:none;text-align:left;padding:8px 10px;border-radius:8px}
+.ana-menu button:hover{background:var(--bg)}
+.ana-row.sel{border-color:var(--g);background:rgba(46,204,113,.08)}
+.ana-check{float:right;color:var(--g)}
+.icon-btn[hidden],.ana-menu[hidden]{display:none!important}
 .sheet{background:var(--bg);border:1px solid var(--bd);border-radius:16px 16px 0 0;padding:14px 14px calc(env(safe-area-inset-bottom,0px) + 14px);width:100%;max-width:560px;max-height:85vh;overflow:auto}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-top:8px}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -212,12 +219,12 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=84"></script>
-<script src="bubble.js?v=84"></script>
+<script src="icons.js?v=85"></script>
+<script src="bubble.js?v=85"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
-const SYNCK=['hist','analysis','hist_del','analysis_del','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
-const KEEP_KEYS=['hist','analysis','hist_del','analysis_del'];
+const SYNCK=['hist','analysis','lesson_index','hist_del','analysis_del','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
+const KEEP_KEYS=['hist','analysis','lesson_index','hist_del','analysis_del'];
 let dirty=false,syncT=0,syApplying=false,SY_LAST=LS('sy_last',null);
 // Signal history and entry analysis are append-only across devices. An empty or
 // partial sync payload must never erase records saved on another device or account.
@@ -244,7 +251,19 @@ const mergeRecs=(a,b,kind)=>{
   return Array.from(by.values());
 };
 const mergeIds=(a,b)=>Array.from(new Set((Array.isArray(a)?a:[]).concat(Array.isArray(b)?b:[]).map(String)));
+function seedLessonIndex(hist,an){
+  const idx=new Map();
+  LS('lesson_index',[]).forEach(r=>{const k=recKey(r,'analysis');if(k)idx.set(k,r)});
+  (Array.isArray(an)?an:[]).forEach(r=>{const k=recKey(r,'analysis');if(k)idx.set(k,r)});
+  (Array.isArray(hist)?hist:[]).forEach(h=>{
+    if(!h||!h.analysis)return;const k=recKey(h,'hist');if(!k)return;
+    idx.set(k,Object.assign({id:k,coin:h.sym,tf:h.tf,side:h.side,result:h.out,t:h.t,source:'cex'},h.analysis));
+  });
+  const list=Array.from(idx.values());sessionStorage.setItem('lesson_index',JSON.stringify(list));return list
+}
+function lessonIndexRecords(){return mergeRecs(seedLessonIndex(HS,AN),lessonRecords(),'analysis')}
 function reconcileLessons(hist,an,hdel,adel){
+  seedLessonIndex(hist,an);
   const HD=new Set(mergeIds(hdel,LS('hist_del',[]))),AD=new Set(mergeIds(adel,LS('analysis_del',[])));
   const h=(Array.isArray(hist)?hist:[]).filter(x=>!HD.has(recKey(x,'hist')));
   const by=new Map();
@@ -268,6 +287,7 @@ function syncSnapshot(){
   const before=JSON.stringify([HS,AN]),data={};
   SYNCK.forEach(k=>{const v=LS(k,undefined);if(v!==undefined)data[k]=v});
   ['hist','analysis'].forEach(k=>{data[k]=mergeRecs(data[k],SY_LAST&&SY_LAST[k],k)});
+  data.lesson_index=mergeRecs(data.lesson_index,SY_LAST&&SY_LAST.lesson_index,'analysis');
   ['hist_del','analysis_del'].forEach(k=>{data[k]=mergeIds(data[k],SY_LAST&&SY_LAST[k])});
   const rc=reconcileLessons(data.hist,data.analysis,data.hist_del,data.analysis_del);
   data.hist=rc.hist;data.analysis=rc.analysis;
@@ -327,12 +347,13 @@ function syApply(m){
   ['hist_del','analysis_del'].forEach(k=>{if(k in incoming)sessionStorage.setItem(k,JSON.stringify(mergeIds(LS(k,[]),incoming[k])))});
   let hist=('hist' in incoming)?mergeRecs(LS('hist',[]),incoming.hist,'hist'):LS('hist',[]);
   let an=('analysis' in incoming)?mergeRecs(LS('analysis',[]),incoming.analysis,'analysis'):LS('analysis',[]);
+  if('lesson_index' in incoming)sessionStorage.setItem('lesson_index',JSON.stringify(mergeRecs(LS('lesson_index',[]),incoming.lesson_index,'analysis')));
   const rc=reconcileLessons(hist,an);hist=rc.hist;an=rc.analysis;
   sessionStorage.setItem('hist',JSON.stringify(hist));
   sessionStorage.setItem('analysis',JSON.stringify(an));
   HS=hist;AN=an;
   SYNCK.forEach(k=>{if(KEEP_KEYS.includes(k))return;if(k in incoming)sessionStorage.setItem(k,JSON.stringify(incoming[k]))});
-  SY_LAST=Object.assign({},SY_LAST||{},incoming,{hist:hist,analysis:an,hist_del:LS('hist_del',[]),analysis_del:LS('analysis_del',[])});
+  SY_LAST=Object.assign({},SY_LAST||{},incoming,{hist:hist,analysis:an,lesson_index:LS('lesson_index',[]),hist_del:LS('hist_del',[]),analysis_del:LS('analysis_del',[])});
   sessionStorage.setItem('sy_last',JSON.stringify(SY_LAST));
   syTs=m.ts;sessionStorage.setItem('syts',JSON.stringify(syTs));
   HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});
@@ -692,6 +713,9 @@ const LESSON_RULES=[
  {key:'fast_tp',label:'TP reached within 12 candles',kind:'repeat'}
 ];
 let PATTERN_CACHE=null,PATTERN_STAMP='';
+// Selection state for Entry analysis memory. lesson_index stays independent so
+// deleting visible memory never deletes the Avoid now / Repeat now reports.
+let ANA_MODE=false,ANA_ALL=false,ANA_SEL=new Set(),ANA_PENDING=[];
 function evalLessonRules(x){
  const on=[],t=x.tags||[],s=x.side,r=x.rsi,ad=x.adx,prev=x.adxPrev,vol=x.volx,ed=x.emaDist,sr=x.stopR;
  const add=k=>{const q=LESSON_RULES.find(z=>z.key===k);if(q)on.push(q)};
@@ -716,12 +740,13 @@ function evalLessonRules(x){
 // The analysed signal card is the source of truth. AN is kept as a sync-safe mirror
 // for reports whose original history card was cleared.
 function lessonRecords(){
- const by=new Map();
+ const by=new Map(),AD=new Set(LS('analysis_del',[]));
  AN.forEach(a=>by.set(a.id,a));
  HS.forEach(h=>{if(h.analysis)by.set(h.id,Object.assign({id:h.id,coin:h.sym,tf:h.tf,side:h.side,result:h.out,t:h.t,source:'cex'},h.analysis))});
- return Array.from(by.values()).sort((a,b)=>(b.created||0)-(a.created||0))}
+ // A deleted memory stays hidden without altering the saved signal/chart record.
+ return Array.from(by.values()).filter(a=>!AD.has(recKey(a,'analysis'))).sort((a,b)=>(b.created||0)-(a.created||0))}
 function patternRules(){
- const recs=lessonRecords(),stamp=recs.map(a=>(a.id||'')+':'+(a.created||0)).join('|');
+ const recs=lessonIndexRecords(),stamp=recs.map(a=>(a.id||'')+':'+(a.created||0)+':'+(a.result||'')+':'+(a.rules||[]).join(',')).join('|');
  if(PATTERN_CACHE&&PATTERN_STAMP===stamp)return PATTERN_CACHE;
  const cnt=(key,res)=>recs.filter(a=>a.result===res&&Array.isArray(a.rules)&&a.rules.includes(key)).length;
  const avoid=LESSON_RULES.filter(r=>r.kind==='avoid').map(r=>({key:r.key,label:r.label,sl:cnt(r.key,'sl'),tp:cnt(r.key,'tp')})).filter(r=>r.sl>=2&&r.sl>r.tp).sort((a,b)=>b.sl-a.sl);
@@ -884,18 +909,56 @@ async function analyzeHistory(id){
     HS[hi]=Object.assign({},prev,{analysis:rec,pattern:mark.toLowerCase(),analyzedAt:rec.created,tags});
     SV('hist',HS)}
    AN=AN.filter(a=>a.id!==id);AN.unshift(rec);AN=AN.slice(0,500);
-   SV('analysis',AN);PATTERN_CACHE=null;renderHist();toast('Analysis saved to this signal and memory.');openAnalysis(id)
+   SV('analysis',AN);SV('lesson_index',mergeRecs(LS('lesson_index',[]),[rec],'analysis'));PATTERN_CACHE=null;renderHist();toast('Analysis saved to this signal and memory.');openAnalysis(id)
   }catch(e){toast('Could not load enough candles for that entry.')}}
 
+function syncAnaTools(){
+  const del=$('#anDel'),drop=$('#anMenuDrop');if(!del)return;
+  del.hidden=!(ANA_MODE&&ANA_SEL.size);if(drop)drop.setAttribute('aria-expanded',String(!drop.hidden))
+}
 function renderLessonPanel(){
   const el=$('#lessonPanel');if(!el)return;
   const rows=lessonRecords().filter(a=>a.source!=='gt'),L=patternRules();
   const fmtRules=(list,key)=>list.slice(0,3).map(r=>`${esc(r.label)} (${r[key]} ${key==='sl'?'losses':'wins'})`).join(', ')||'not enough samples yet';
-  el.innerHTML=`<div class="card" style="margin-top:10px"><div class="row"><b>Entry analysis memory</b>${rows.length?'<button id="anclr">Clear</button>':''}</div>`+
+  const tools=rows.length?`<div class="ana-tools"><button id="anDel" class="icon-btn" aria-label="Delete selected" hidden>${adaqIcon('trash')}</button><button id="anMenu" class="icon-btn" aria-label="More options">${adaqIcon('dots')}</button><div id="anMenuDrop" class="ana-menu" hidden><button data-anmode="select">Select</button><button data-anmode="all">Select All</button></div></div>`:'';
+  el.innerHTML=`<div class="card" style="margin-top:10px"><div class="row"><b>Entry analysis memory</b>${tools}</div>`+
    `<small>SL/TP lessons saved on the analyzed Signal history entries and merged across devices. Future entries reflect these patterns: repeated stop-loss structures are avoided and repeatable take-profit structures are favoured.</small>`+
-   `<div class="why" style="margin-top:6px"><b>Avoid now:</b> ${fmtRules(L.avoid,'sl')}</div>`+
-   `<div class="why"><b>Repeat now:</b> ${fmtRules(L.repeat,'tp')}</div>`+
-   (rows.length?rows.map(a=>`<div class="card" data-anview="${esc(a.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${a.result==='tp'?'g':a.result==='sl'?'rd':''}">${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}</b><span class="bd ${a.result==='tp'?'bull':a.result==='sl'?'bear':''}">${a.result==='tp'?'Take profit':a.result==='sl'?'Stop loss':'Open'}</span></div><small>${esc(a.headline)}</small><br><small>Saved ${new Date(a.created).toLocaleString()}</small></div>`).join(''):'<small>No analyzed entries yet. Tap “Analyze this entry” on a signal below.</small>')+`</div>`}
+    `<div class="why" style="margin-top:6px"><b>Avoid now:</b> ${fmtRules(L.avoid,'sl')}</div>`+
+    `<div class="why"><b>Repeat now:</b> ${fmtRules(L.repeat,'tp')}</div>`+
+    (rows.length?rows.map(a=>`<div class="card ana-row ${ANA_SEL.has(a.id)?'sel':''}" data-anview="${esc(a.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${a.result==='tp'?'g':a.result==='sl'?'rd':''}">${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}</b><span class="bd ${a.result==='tp'?'bull':a.result==='sl'?'bear':''}">${a.result==='tp'?'Take profit':a.result==='sl'?'Stop loss':'Open'}</span>${ANA_MODE?`<span class="ana-check">${adaqIcon(ANA_SEL.has(a.id)?'check':'circle')}</span>`:''}</div><small>${esc(a.headline)}</small><br><small>Saved ${new Date(a.created).toLocaleString()}</small></div>`).join(''):'<small>No analyzed entries yet. Tap “Analyze this entry” on a signal below.</small>')+`</div>`;
+  const menu=$('#anMenu'),drop=$('#anMenuDrop'),del=$('#anDel');
+  if(menu&&drop){
+   menu.onclick=e=>{e.stopPropagation();drop.hidden=!drop.hidden;syncAnaTools()};
+   drop.querySelectorAll('[data-anmode]').forEach(b=>b.onclick=e=>{
+    e.stopPropagation();drop.hidden=true;
+    if(b.dataset.anmode==='all'){ANA_MODE=true;ANA_ALL=true;ANA_SEL=new Set(rows.map(a=>a.id))}
+    else{ANA_MODE=!ANA_MODE;ANA_ALL=false;ANA_SEL.clear()}
+    renderLessonPanel()
+   })
+  }
+  if(del)del.onclick=e=>{e.stopPropagation();if(ANA_SEL.size){ANA_PENDING=Array.from(ANA_SEL);openAnaConfirm(ANA_ALL?'all':'one')}};
+  syncAnaTools()
+}
+function openAnaConfirm(kind){
+  const d=$('#dt'),msg=kind==='all'?'Are you sure you want to delete all?':'Are you sure you want to delete it?';
+  d.hidden=false;d.classList.add('anamodal');
+  d.innerHTML=`<div class="sheet"><div class="row"><b>Delete entry analysis memory</b></div><div class="why" style="margin-top:8px">${msg}</div><small>Avoid now, Repeat now and the chart data stay unchanged.</small><div class="row" style="margin-top:12px;justify-content:flex-end;gap:8px"><button id="anCancel">Cancel</button><button id="anConfirm" class="rd">Delete</button></div></div>`;
+  const close=()=>{d.hidden=true;d.classList.remove('anamodal')};
+  d.onclick=e=>{if(e.target===d)close()};
+  $('#anCancel').onclick=close;
+  $('#anConfirm').onclick=()=>{close();deleteAnalyses(ANA_PENDING)}
+}
+function deleteAnalyses(ids){
+  const del=new Set((Array.isArray(ids)?ids:[]).map(String));if(!del.size)return;
+  // Copy into the permanent report index before hiding the selected memories.
+  // Avoid now / Repeat now keep every lesson already learned.
+  seedLessonIndex(HS,AN);
+  lessonRecords().forEach(a=>{if(del.has(String(a.id)))markLessonDeleted('analysis',a)});
+  AN=AN.filter(a=>!del.has(String(a.id)));SV('analysis',AN);
+  // HS is intentionally untouched: the current signal/chart data stays exactly as it was.
+  ANA_MODE=false;ANA_ALL=false;ANA_SEL.clear();ANA_PENDING=[];
+  renderLessonPanel();toast('Analysis memory deleted.')
+}
 
 function openAnalysis(id){
   const a=lessonRecords().find(x=>x.id===id);if(!a)return;
@@ -1153,16 +1216,6 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   else if(b.id==='gtRetry'){load();toast('Retrying chart data?')}
   else if(b.classList.contains('hvx')){S.hv=null;hvBar();draw()}
  else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS.filter(h=>!HM(h)).forEach(h=>markLessonDeleted('hist',h));HS=HS.filter(h=>!HM(h));SV('hist',HS);PATTERN_CACHE=null;renderHist()}}
- else if(b.id==='anclr'){if(confirm('Delete all saved entry analyses?')){
-  lessonRecords().forEach(a=>markLessonDeleted('analysis',a));
-  AN=[];SV('analysis',AN);
-  HS.forEach(h=>{if(!h.analysis)return;const marks=Array.isArray(h.analysis.marks)?h.analysis.marks:[];
-   markLessonDeleted('analysis',h.analysis);
-   h.tags=(Array.isArray(h.tags)?h.tags:[]).filter(t=>!marks.includes(t));
-   delete h.analysis;delete h.pattern;delete h.analyzedAt;
-  });
-  SV('hist',HS);PATTERN_CACHE=null;renderHist()
- }}
  else if(b.id==='wadd')watch($('#wi').value.trim())});
 async function stocks(){
  const k=LS('fh',''),el=$('#mkc');
@@ -1338,14 +1391,19 @@ $('#na').checked=LS('na',true);$('#na').onchange=e=>SV('na',e.target.checked);
 $('#nn').checked=LS('nn',false);$('#nn').onchange=e=>SV('nn',e.target.checked);
 setInterval(pollNews,60000);setInterval(()=>{if(S.tab==='nw'&&userRole())loadFeedAuthors()},30000);
 ['#hist','#mmhist'].forEach(sel=>{const el=$(sel);if(el)el.addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-hv]');if(c)openHist(c.dataset.hv)})});
-document.addEventListener('click',e=>{if(e.target.closest('button'))return;const c=e.target.closest('[data-anview]');if(c)openAnalysis(c.dataset.anview)});
+document.addEventListener('click',e=>{
+  const drop=$('#anMenuDrop');if(drop&&!drop.hidden&&!e.target.closest('.ana-tools')){drop.hidden=true;syncAnaTools()}
+  if(e.target.closest('button'))return;const c=e.target.closest('[data-anview]');if(!c)return;
+  if(ANA_MODE){const id=c.dataset.anview;if(ANA_SEL.has(id))ANA_SEL.delete(id);else ANA_SEL.add(id);ANA_ALL=false;renderLessonPanel();return}
+  openAnalysis(c.dataset.anview)
+});
 const BAD=['MANYUCOINUSDT','ZBCNUSDT','MANYUUSDT'];
 HS=HS.filter(h=>!BAD.includes(h.sym));SV('hist',HS);P.open=P.open.filter(t=>!BAD.includes(t.sym));P.closed=P.closed.filter(t=>!BAD.includes(t.sym));SV('paper',P);
 if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=84">
+</script><link rel="stylesheet" href="auth.css?v=85">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1517,7 +1575,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=84"></script>
+<script src="auth.js?v=85"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
