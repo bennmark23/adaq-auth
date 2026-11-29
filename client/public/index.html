@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
 <title>ADAQ</title>
-<!-- VERSION: 2026-11-30-v82 -->
+<!-- VERSION: 2026-11-30-v83 -->
 <style>
 :root{--bg:#0b0e14;--card:#141a24;--bd:#232c3b;--tx:#e6e9ef;--mu:#8791a3;--g:#16c784;--r:#ea3943;--b:#3b82f6;--y:#f5a524}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -191,7 +191,7 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
   <div class="row" style="margin-top:8px"><button id="cc" style="flex:1">Connect</button><button id="cp" style="flex:1">Enable push</button></div><small id="srvStatus" style="display:block;margin-top:4px;color:#8791a3"></small>
   <div class="row" style="margin:0"><button id="cs" style="flex:1">Sync now</button><button id="ctt" style="flex:1">Test push</button></div>
   <small id="cst" style="display:block;margin-top:6px"></small></div>
-  <div class="card"><b>Realtime sync (works anywhere)</b><br><small>Use the same code on each device. Settings, paper trades, wallets and signal history update within seconds. No account needed.</small>
+  <div class="card"><b>Realtime sync (works anywhere)</b><br><small>Use the same code on each device. Settings, paper trades, wallets, signal history and entry analyses update within seconds. Past signal and analysis data are merged, never erased by a sync from another device. No account needed.</small>
    <div class="row" style="margin-top:6px"><input id="syc" placeholder="Sync code"><button id="sya">Apply</button><button id="sycpy">Copy</button></div>
    <small id="syst" style="display:block;margin-top:6px"></small></div>
  <div class="card"><b>Solana RPC for whale data (optional)</b><br><small>The public RPC is rate-limited. A free Helius or QuickNode URL works better.</small>
@@ -212,12 +212,76 @@ setTimeout(function(){document.documentElement.classList.remove('adaq-auth-pendi
 <nav id="nav"><button data-t="chart" class="on" title="Chart" aria-label="Chart"></button><button data-t="mk" title="Markets" aria-label="Markets"></button><button data-t="mm" title="Memes" aria-label="Memes"></button><button data-t="nw" title="Feed" aria-label="Feed"></button><button data-t="tr" title="Training" aria-label="Training"></button><button data-t="set" title="Settings" aria-label="Settings"></button><button data-t="admin" id="adminNavBtn" style="display:none" title="Admin Features" aria-label="Admin Features"></button></nav>
 </div>
 <script src="mqtt.min.js"></script>
-<script src="icons.js?v=82"></script>
-<script src="bubble.js?v=82"></script>
+<script src="icons.js?v=83"></script>
+<script src="bubble.js?v=83"></script>
 <script>
 const $=s=>document.querySelector(s),LS=(k,d)=>{try{const v=JSON.parse(sessionStorage.getItem(k));return v==null?d:v}catch(e){return d}},SV=(k,v)=>{if(k==='sym'&&String(v).indexOf('MEME:')===0)return;try{sessionStorage.setItem(k,JSON.stringify(v))}catch(e){}syncDirty(k);syChanged(k)};
-const SYNCK=['hist','analysis','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
-let dirty=false,syncT=0,syApplying=false;
+const SYNCK=['hist','analysis','hist_del','analysis_del','paper','wallets','sym','tf','fh','rpc','na','nn','wa','csz','rr'];
+const KEEP_KEYS=['hist','analysis','hist_del','analysis_del'];
+let dirty=false,syncT=0,syApplying=false,SY_LAST=LS('sy_last',null);
+// Signal history and entry analysis are append-only across devices. An empty or
+// partial sync payload must never erase records saved on another device or account.
+const recKey=(r,kind)=>{
+  if(!r||typeof r!=='object')return '';
+  if(r.id!=null&&String(r.id)!=='')return String(r.id);
+  if(kind==='hist')return [r.src||'cex',r.sym,r.tf,r.t,r.side].join('|');
+  return [r.coin,r.tf,r.side,r.t,r.result||''].join('|');
+};
+const recTime=r=>!r||typeof r!=='object'?0:(+r.analyzedAt||+(r.analysis&&r.analysis.created)||+r.created||+r.xt||+r.t||0);
+const recRich=r=>!r||typeof r!=='object'?0:((r.analysis?4:0)+(Array.isArray(r.rules)?2:0)+(Array.isArray(r.labels)?2:0)+(Array.isArray(r.tags)&&r.tags.includes('ANALYZED')?1:0)+Object.keys(r).length);
+const pickRec=(a,b)=>{
+  if(!a)return b;if(!b)return a;
+  const ra=recRich(a),rb=recRich(b);
+  if(ra!==rb)return rb>ra?b:a;
+  const ta=recTime(a),tb=recTime(b);
+  if(tb!==ta)return tb>ta?b:a;
+  return rb>=ra?b:a;
+};
+const mergeRecs=(a,b,kind)=>{
+  const by=new Map();
+  (Array.isArray(a)?a:[]).forEach(r=>{const k=recKey(r,kind);if(k)by.set(k,r)});
+  (Array.isArray(b)?b:[]).forEach(r=>{const k=recKey(r,kind);if(k)by.set(k,pickRec(by.get(k),r))});
+  return Array.from(by.values());
+};
+const mergeIds=(a,b)=>Array.from(new Set((Array.isArray(a)?a:[]).concat(Array.isArray(b)?b:[]).map(String)));
+function reconcileLessons(hist,an,hdel,adel){
+  const HD=new Set(mergeIds(hdel,LS('hist_del',[]))),AD=new Set(mergeIds(adel,LS('analysis_del',[])));
+  const h=(Array.isArray(hist)?hist:[]).filter(x=>!HD.has(recKey(x,'hist')));
+  const by=new Map();
+  (Array.isArray(an)?an:[]).filter(x=>!AD.has(recKey(x,'analysis'))).forEach(x=>by.set(recKey(x,'analysis'),x));
+  h.forEach(x=>{
+    const k=recKey(x,'hist'),src=x.analysis;
+    if(src&&!AD.has(k))by.set(k,pickRec(by.get(k),Object.assign({id:k,coin:x.sym,tf:x.tf,side:x.side,result:x.out,t:x.t,source:'cex'},src)));
+    const rec=by.get(k);
+    if(!rec||AD.has(k))return;
+    if(!x.analysis){
+      x.analysis=Object.assign({},rec);
+      x.pattern=rec.result==='sl'?'avoid':rec.result==='tp'?'pattern':'watch';
+      x.analyzedAt=rec.created||rec.t||Date.now();
+    }
+    x.tags=Array.isArray(x.tags)?x.tags.slice():[];
+    (Array.isArray(rec.marks)?rec.marks:[]).forEach(t=>{if(!x.tags.includes(t))x.tags.push(t)});
+  });
+  return {hist:h,analysis:Array.from(by.values())};
+}
+function syncSnapshot(){
+  const before=JSON.stringify([HS,AN]),data={};
+  SYNCK.forEach(k=>{const v=LS(k,undefined);if(v!==undefined)data[k]=v});
+  ['hist','analysis'].forEach(k=>{data[k]=mergeRecs(data[k],SY_LAST&&SY_LAST[k],k)});
+  ['hist_del','analysis_del'].forEach(k=>{data[k]=mergeIds(data[k],SY_LAST&&SY_LAST[k])});
+  const rc=reconcileLessons(data.hist,data.analysis,data.hist_del,data.analysis_del);
+  data.hist=rc.hist;data.analysis=rc.analysis;
+  HS=data.hist;AN=data.analysis;
+  sessionStorage.setItem('hist',JSON.stringify(data.hist));
+  sessionStorage.setItem('analysis',JSON.stringify(data.analysis));
+  if(JSON.stringify([HS,AN])!==before){PATTERN_CACHE=null;renderHist()}
+  return data;
+}
+function markLessonDeleted(kind,r){
+  const k=recKey(r,kind);if(!k)return;
+  const key=kind+'_del',list=LS(key,[]);
+  if(!list.map(String).includes(k))SV(key,list.concat([k]).slice(-1000));
+}
 // Shared by all tabs in this browser, different on other devices. Used so sync does
 // not mirror state between tabs of the same browser (admin vs user accounts).
 const BID=(()=>{try{let b=localStorage.getItem('adaq_bid');if(!b){b=Math.random().toString(36).slice(2);localStorage.setItem('adaq_bid',b)}return b}catch(e){return 'x'+Math.random().toString(36).slice(2)}})();
@@ -229,7 +293,7 @@ async function api(path,opt={}){
  if(r.status===401)throw new Error('Wrong token.');if(!r.ok)throw new Error('Server error '+r.status);return r.json()}
 function syncDirty(k){if(syApplying||!SYNCK.includes(k)||!CL().u)return;dirty=true;clearTimeout(syncT);syncT=setTimeout(syncPush,3000)}
 async function syncPush(){
- try{const data={};SYNCK.forEach(k=>{const v=LS(k,undefined);if(v!==undefined)data[k]=v});const ts=Date.now();
+ try{const data=syncSnapshot(),ts=Date.now();
   await api('/api/state',{method:'PUT',body:JSON.stringify({ts,data})});sessionStorage.setItem('sync_ts',JSON.stringify(ts));dirty=false;setCst('Synced '+new Date().toLocaleTimeString())}
  catch(e){setCst(e.message)}}
 async function syncPull(){
@@ -245,7 +309,7 @@ const syStat=m=>{const e=document.getElementById('syst');if(e)e.textContent=m};
 function syRoom(){const c=String(LS('sycode','')||'').replace(/[^A-Za-z0-9_-]/g,'');return c?'adaq/sync/'+c+'/state':''}
 function syPub(){
   if(!window.mqtt||!syRoom()||!syClient||!syClient.connected)return;
-  const data={};SYNCK.forEach(k=>{const v=LS(k,undefined);if(v!==undefined)data[k]=v});
+  const data=syncSnapshot();
   const ts=Date.now();syTs=Math.max(syTs,ts);
   syClient.publish(syRoom(),JSON.stringify({ts,data,from:syClient.options.clientId,bid:BID}),{retain:true,qos:1});
   syStat('Synced '+new Date().toLocaleTimeString());
@@ -258,17 +322,27 @@ function syFields(){
   ['wa','na','nn'].forEach(k=>{const el=$('#'+k);if(el)el.checked=!!LS(k,el.checked)});
 }
 function syApply(m){
-  const oldSym=S.sym,oldTf=S.tf;
+  const oldSym=S.sym,oldTf=S.tf,incoming=m.data||{};
   syApplying=true; // do not re-publish changes that came from sync (prevents a sync loop)
-  SYNCK.forEach(k=>{if(k in m.data)sessionStorage.setItem(k,JSON.stringify(m.data[k]))});
+  ['hist_del','analysis_del'].forEach(k=>{if(k in incoming)sessionStorage.setItem(k,JSON.stringify(mergeIds(LS(k,[]),incoming[k])))});
+  let hist=('hist' in incoming)?mergeRecs(LS('hist',[]),incoming.hist,'hist'):LS('hist',[]);
+  let an=('analysis' in incoming)?mergeRecs(LS('analysis',[]),incoming.analysis,'analysis'):LS('analysis',[]);
+  const rc=reconcileLessons(hist,an);hist=rc.hist;an=rc.analysis;
+  sessionStorage.setItem('hist',JSON.stringify(hist));
+  sessionStorage.setItem('analysis',JSON.stringify(an));
+  HS=hist;AN=an;
+  SYNCK.forEach(k=>{if(KEEP_KEYS.includes(k))return;if(k in incoming)sessionStorage.setItem(k,JSON.stringify(incoming[k]))});
+  SY_LAST=Object.assign({},SY_LAST||{},incoming,{hist:hist,analysis:an,hist_del:LS('hist_del',[]),analysis_del:LS('analysis_del',[])});
+  sessionStorage.setItem('sy_last',JSON.stringify(SY_LAST));
   syTs=m.ts;sessionStorage.setItem('syts',JSON.stringify(syTs));
-  if('hist' in m.data){HS=LS('hist',[]);HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});PATTERN_CACHE=null;renderHist()}
-  if('analysis' in m.data){AN=LS('analysis',[]);PATTERN_CACHE=null;renderLessonPanel()}
-  if('paper' in m.data){P=LS('paper',{open:[],closed:[]});renderPos()}
-  if('wallets' in m.data){WL=LS('wallets',[]);renderWL()}
+  HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2});
+  AN.forEach(a=>{if(!a.rules)a.rules=[];if(!a.labels)a.labels=[]});
+  PATTERN_CACHE=null;renderHist();
+  if('paper' in incoming){P=LS('paper',{open:[],closed:[]});renderPos()}
+  if('wallets' in incoming){WL=LS('wallets',[]);renderWL()}
   let needLoad=false;
-  const synSym='sym' in m.data?LS('sym',S.sym):S.sym,synTf='tf' in m.data?LS('tf',S.tf):S.tf;
-  if('sym' in m.data||'tf' in m.data){
+  const synSym='sym' in incoming?LS('sym',S.sym):S.sym,synTf='tf' in incoming?LS('tf',S.tf):S.tf;
+  if('sym' in incoming||'tf' in incoming){
     if(!SYMS2.includes(synSym))SYMS2.unshift(synSym);
     if(S.src==='gt'){MODES.cex.sym=synSym;MODES.cex.tf=synTf}else{S.sym=synSym;S.tf=synTf;MODES.cex=snapMode()}
     fillSyms();tfs();$('#tf2').value=synTf;
@@ -818,7 +892,7 @@ function renderLessonPanel(){
   const rows=lessonRecords().filter(a=>a.source!=='gt'),L=patternRules();
   const fmtRules=(list,key)=>list.slice(0,3).map(r=>`${esc(r.label)} (${r[key]} ${key==='sl'?'losses':'wins'})`).join(', ')||'not enough samples yet';
   el.innerHTML=`<div class="card" style="margin-top:10px"><div class="row"><b>Entry analysis memory</b>${rows.length?'<button id="anclr">Clear</button>':''}</div>`+
-   `<small>SL/TP lessons saved on the analyzed Signal history entries. Future entries reflect these patterns: repeated stop-loss structures are avoided and repeatable take-profit structures are favoured.</small>`+
+   `<small>SL/TP lessons saved on the analyzed Signal history entries and merged across devices. Future entries reflect these patterns: repeated stop-loss structures are avoided and repeatable take-profit structures are favoured.</small>`+
    `<div class="why" style="margin-top:6px"><b>Avoid now:</b> ${fmtRules(L.avoid,'sl')}</div>`+
    `<div class="why"><b>Repeat now:</b> ${fmtRules(L.repeat,'tp')}</div>`+
    (rows.length?rows.map(a=>`<div class="card" data-anview="${esc(a.id)}" style="margin-top:6px;cursor:pointer"><div class="row" style="margin:0"><b class="${a.result==='tp'?'g':a.result==='sl'?'rd':''}">${esc(lab(a.coin))} ${esc(a.tf)} ${a.side>0?'Long':'Short'}</b><span class="bd ${a.result==='tp'?'bull':a.result==='sl'?'bear':''}">${a.result==='tp'?'Take profit':a.result==='sl'?'Stop loss':'Open'}</span></div><small>${esc(a.headline)}</small><br><small>Saved ${new Date(a.created).toLocaleString()}</small></div>`).join(''):'<small>No analyzed entries yet. Tap “Analyze this entry” on a signal below.</small>')+`</div>`}
@@ -1072,16 +1146,18 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(d.w){S.mm='wh';S.mint=d.w;$('#dt').hidden=true;$('#dt').classList.remove('anamodal');show('mm')}
  else if(d.h)holdings(d.h);else if(d.watch)watch(d.watch);
  else if(d.unw){WL=WL.filter(x=>x!==d.unw);SV('wallets',WL);renderWL()}
- else if(d.hd){HS=HS.filter(h=>h.id!==d.hd);SV('hist',HS);renderHist()}
+ else if(d.hd){const h=HS.find(x=>recKey(x,'hist')===String(d.hd));if(h)markLessonDeleted('hist',h);HS=HS.filter(x=>recKey(x,'hist')!==String(d.hd));SV('hist',HS);renderHist()}
  else if(d.an){analyzeHistory(d.an)}
  else if(b.classList.contains('mpro'))proSet(!S.pro)
   else if(b.classList.contains('mreload')){MU=[];MUERR=false;MUL=false;loadMU();toast('Reloading memecoin list?')}
   else if(b.id==='gtRetry'){load();toast('Retrying chart data?')}
   else if(b.classList.contains('hvx')){S.hv=null;hvBar();draw()}
- else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS=HS.filter(h=>!HM(h));SV('hist',HS);PATTERN_CACHE=null;renderHist()}}
+ else if(b.id==='hclr'){if(confirm('Delete all signal history shown here?')){HS.filter(h=>!HM(h)).forEach(h=>markLessonDeleted('hist',h));HS=HS.filter(h=>!HM(h));SV('hist',HS);PATTERN_CACHE=null;renderHist()}}
  else if(b.id==='anclr'){if(confirm('Delete all saved entry analyses?')){
+  lessonRecords().forEach(a=>markLessonDeleted('analysis',a));
   AN=[];SV('analysis',AN);
   HS.forEach(h=>{if(!h.analysis)return;const marks=Array.isArray(h.analysis.marks)?h.analysis.marks:[];
+   markLessonDeleted('analysis',h.analysis);
    h.tags=(Array.isArray(h.tags)?h.tags:[]).filter(t=>!marks.includes(t));
    delete h.analysis;delete h.pattern;delete h.analyzedAt;
   });
@@ -1248,12 +1324,12 @@ if(/^https?:/.test(location.protocol)&&!LS('cu',''))fetch('/api/health').then(r=
 if(CL().u)syncPull();
 const _ss=document.getElementById('srvStatus');if(_ss&&LS('cu','')){_ss.textContent='Server address applied: '+LS('cu','');_ss.style.color='#16c784'}
 syInit();
-$('#sya').onclick=()=>{const c=$('#syc').value.trim().replace(/[^A-Za-z0-9_-]/g,'');if(!c){syStat('Enter a sync code');return}SV('sycode',c);SV('sycustom',true);SV('syts',0);syConnect()};
+$('#sya').onclick=()=>{const c=$('#syc').value.trim().replace(/[^A-Za-z0-9_-]/g,'');if(!c){syStat('Enter a sync code');return}SV('sycode',c);SV('sycustom',true);SV('syts',0);SV('hist_del',[]);SV('analysis_del',[]);sessionStorage.removeItem('sy_last');SY_LAST=null;syConnect()};
 $('#sycpy').onclick=async()=>{try{await navigator.clipboard.writeText($('#syc').value);syStat('Code copied')}catch(e){syStat('Select and copy the code above')}};
 $('#csz').value=LS('csz',10000);$('#csz').oninput=e=>SV('csz',+e.target.value||0);
 $('#rrs').value=String(LS('rr',1));$('#rrs').onchange=e=>{const b=document.getElementById('rrApply');if(b)b.disabled=false};
 function applySignalTarget(){const s=document.getElementById('rrs'),b=document.getElementById('rrApply');if(!b||b.disabled)return;SV('rr',+s.value);b.disabled=true;load();scanEntries();scanMemes();toast('Successfully Applied Signal Target',3000)}
-mBar();renderWE();HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2;if(h.analysis){if(!h.analysis.rules)h.analysis.rules=[];if(!h.analysis.labels)h.analysis.labels=[];if(!Array.isArray(h.analysis.marks))h.analysis.marks=['ANALYZED']}});SV('hist',HS);AN.forEach(a=>{if(!a.rules)a.rules=[];if(!a.labels)a.labels=[]});PATTERN_CACHE=null;renderLessonPanel();
+mBar();renderWE();HS.forEach(h=>{if(!h.sz)h.sz=10000;if(!h.rr)h.rr=2;if(h.analysis){if(!h.analysis.rules)h.analysis.rules=[];if(!h.analysis.labels)h.analysis.labels=[];if(!Array.isArray(h.analysis.marks))h.analysis.marks=['ANALYZED']}});AN.forEach(a=>{if(!a.rules)a.rules=[];if(!a.labels)a.labels=[]});const rc=reconcileLessons(HS,AN);HS=rc.hist;AN=rc.analysis;SV('hist',HS);SV('analysis',AN);PATTERN_CACHE=null;renderLessonPanel();
 setInterval(resolveOpen,6e4);setTimeout(resolveOpen,6000);setInterval(gtPoll,1e4);
 window.addEventListener('resize',draw);
 sessions();setInterval(sessions,30000);setInterval(poll,3000);setInterval(chg,10000);
@@ -1269,7 +1345,7 @@ if(BAD.includes(S.sym)){S.sym='BTCUSDT';SV('sym','BTCUSDT')}
 renderPos();load();chg();pollNews();loadSyms();
 fetch('/api/config/limits',{headers:{authorization:'Bearer '+(sessionStorage.getItem('adaq_token')||'')}}).then(r=>r.json()).then(j=>{window.ADAQ_LIMITS=j;const v=document.getElementById('voiceMax');if(v)v.value=j.max_voice_seconds;const el=document.getElementById('uploadLimits');if(el)el.textContent='Max '+j.max_file_mb+' MB · voice up to '+j.max_voice_seconds+'s · images, PDF, TXT, DOCX'}).catch(()=>{});
 window.syncTradeLogs=syncTradeLogs;
-</script><link rel="stylesheet" href="auth.css?v=82">
+</script><link rel="stylesheet" href="auth.css?v=83">
 <div id="authOverlay" style="display:flex">
   <div class="card" id="loginBox">
     <div style="text-align:center;margin-bottom:8px">
@@ -1441,7 +1517,7 @@ function switchAdminTab(t){
   resetScroll();
 }
 </script>
-<script src="auth.js?v=82"></script>
+<script src="auth.js?v=83"></script>
 <section id="v-admin" hidden>
   <div class="tabbar">
     <button class="on" onclick="switchAdminTab2('bots')">Bots</button>
