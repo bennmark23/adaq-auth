@@ -1,5 +1,5 @@
-const CACHE = 'adaq-shell-v86';
-const SHELL = ['/', '/thisisnottheadmin', 'auth.css?v=86', 'icons.js?v=86', 'bubble.js?v=86', 'auth.js?v=86', 'mqtt.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'default-avatar.svg'];
+const CACHE = 'adaq-shell-v87';
+const SHELL = ['/', '/thisisnottheadmin', 'auth.css?v=87', 'icons.js?v=87', 'bubble.js?v=87', 'auth.js?v=87', 'mqtt.min.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'default-avatar.svg'];
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(CACHE);
   await Promise.allSettled(SHELL.map(u => c.add(u).catch(() => {})));
