@@ -22,7 +22,7 @@ let USER = null;
 const $$ = s => document.querySelector(s);
 
 // Remove the pre-paint auth guard (index.html) once the auth state is known.
-function authReady() { document.documentElement.classList.remove('adaq-auth-pending'); }
+function authReady() { document.documentElement.classList.remove('adaq-auth-pending'); try{window.dispatchEvent(new Event('adaq:auth-ready'))}catch(e){} }
 // Keep the login screen's remembered user (name + avatar) in sync with the account.
 async function validateLastUser() {
   if (!LAST_USER || !LAST_USER.username || ADMIN_MODE) return;
